@@ -1,4 +1,4 @@
-# Flow DAW EXE v2 - Contract v1 + System Spec Tier 0..7
+# FlowDAW — Standalone DAW (engine verified, DAW building)
 ## Honest status
 - Tests: Python contract/hostile/second-pass/AES17-style all PASS (see tests/evidence.txt; it includes formula-arithmetic and tautological null/bypass checks, so it is not full Contract 3.x coverage). C++ compiles warning-clean (g++ C++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror) and `--verify` PASS offline on Linux 2026-12-16, ASan/UBSan/LSan clean. Windows/MSVC/WASAPI proof still UNVERIFIED.
 - C++ EXE: Windows build UNVERIFIED. Build on Windows with build_windows.bat (static CRT, warnings as errors, deletes stale exe first, verify failure = nonzero exit).
@@ -6,8 +6,8 @@
 - SRC stopband (Python taps 256, cutoff 0.125): passband 0-0.10 ripple <0.001 dB, stopband 0.15-0.5 max -105.8 dB measured by numpy FFT, hard-gated in tests/test_aes17.py. THD+N/CCIF/SMPTE measured and hard-gated there. ADAA alias level: UNVERIFIED, no alias-product measurement exists. No scipy cross-check.
 - Python and C++ renders are NOT bit-identical (different dither RNGs and stage details); determinism holds within each implementation on one platform. Python reference allocates per sample and is not a real-time path.
 - Rules that cannot be met here, why, and stop: see CONTRACT_COMPLIANCE.md.
-## Web test page
-`docs/index.html` is a browser test surface: upload a WAV, run the Tier 0-7 chain (JS mirror of the engine formulas, Tier 6 no-op and Tier 7 hard ceiling labelled honestly), verify meter, download processed 16-bit TPDF WAV. Headless test: `node tests/test_web.mjs`. To publish: repo Settings -> Pages -> deploy from branch `main`, folder `/ (root)`; expected URL https://flowdaw.github.io/ (Pages enable is a repo-owner setting).
+## Engine web surface
+`index.html` is the FlowDAW Engine surface: upload a WAV, run signal chain stages 0-7 (JS mirror of the engine formulas, Stage 6 Space no-op and Stage 7 Output hard ceiling labelled honestly). DAW transport/timeline/tracks/mixer/piano slices are building; do not call this a complete DAW yet, verify meter, download processed 16-bit TPDF WAV. Headless test: `node tests/test_web.mjs`. To publish: repo Settings -> Pages -> deploy from branch `main`, folder `/ (root)`; expected URL https://flowdaw.github.io/ (Pages enable is a repo-owner setting).
 ## Build Windows
 Double-click build_windows.bat (add /nopause for automation). Or in a VS developer prompt: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` then `cmake --build build --config Release` (static CRT is set in CMakeLists.txt).
 ## Windows CI
@@ -26,6 +26,9 @@ Ranges: freq [0,24000), amp [0,1], gain-db [-60,24], seconds (0,3600]. Render wr
 - src/engine.h - sample-by-sample Tier chain; block size declared but unused; no total latency computed
 - src/main.cpp - offline streaming render + C++ verify (offline checks)
 - FlowDAW.py - Python reference CLI/renderer with related formulas
-- bridge.py - session JSON allowlist parser + atomic text write (imported by nothing yet)
+- flowdaw_session.py - session JSON allowlist parser + atomic text write (bridge.py is a backwards-compatible alias)
+- flowdaw_fx_lab.py - FX Lab primitives: oscillator, filter, saturation, compressor, chorus, phaser, FDN (flowdaw_plugin_lab.py alias)
+- FLOWDAW-KNOWLEDGE.md / FLOWDAW-2000-QUEUE.md - distilled knowledge and TODO queue
+- RENAMES.md - rename map 2026-12-16
 - tests/ - contract, hostile, second-pass regression, AES17-style measurements
 - ARCHITECTURE.md - signal flow and invariants as implemented

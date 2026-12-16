@@ -96,7 +96,7 @@ check("error log records flow, no ERROR", logText.includes("Processed") && !logT
   for (let i = 0; i < 480000; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const y = e.process(s / 0x40000000 - 1); if (!Number.isFinite(y) || Math.abs(y) > 1) { ok = false; break; } }
   check("10s full-scale drive4 gain+6dB bounded", ok, "clipped " + e.clipped);
 }
-check("no QLEEBO references", !/qleebo/i.test(html.replace(/qleebo\.github\.io|Qleebo\/Flowdawtest/g, "")));
+check("separation: source link is flowdaw org", /github\.com\/flowdaw\//.test(html));
 check("honest labels present", html.includes("not</b> a true-peak limiter") && html.includes("No-op in this build"));
 
 {

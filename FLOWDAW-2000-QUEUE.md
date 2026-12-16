@@ -8,7 +8,7 @@ not evidence; measured anchors below are.
 
 Separation: this is FlowDAW material. Other-project tabs, domain and
 referral material in the source are excluded from this repo. The
-9-parameter set is renamed PARAMS_9_V1 here. Zero other-project
+9-parameter set is renamed FLOWDAW_SYNTH_9_V1 here. Zero other-project
 references in pushed files, grep-verified.
 
 ## Cross-checks performed 2026-12-16
@@ -17,7 +17,7 @@ references in pushed files, grep-verified.
   bridge.py v11 `ef4ce9c578c9`, plugin_lab.py v6 `c5527c80b1e9`,
   verifier `0680262a2149`.
 - Verifier 74 PASS / 3 WARN / 0 FAIL reproduced exactly after path fix
-  (see HOURLY-KNOWLEDGE.md), stdout hash identical to source record.
+  (see FLOWDAW-KNOWLEDGE.md), stdout hash identical to source record.
 - Knee=0 crash: fixed in repo `flowdaw_plugin_lab.py`,
   `comp_static_db(-18,-18,4,0) == -18.0` measured. Hourly canonicals
   still crash; do not re-adopt them over repo files without diff audit.
@@ -38,7 +38,7 @@ references in pushed files, grep-verified.
 - FDN delays [1557,1617,1491,1422], Householder (2/N)J-I, first taps
   0.0625 x4, DC steady 0.125/(1-fb) (fb 0.7 -> 0.833333), RT60 via
   Schroeder EDC -5 to -35 dB fit (fb 0.65 -> 0.5114 s, fb 0.9 -> 2.0812 s).
-- PARAMS_9_V1 cutoff map fc = 20*1080^cutoff (0.5 -> 657.27 Hz),
+- FLOWDAW_SYNTH_9_V1 cutoff map fc = 20*1080^cutoff (0.5 -> 657.27 Hz),
   resonance Q = 0.5+9.5*res, limiter hard clip +-1.0 (not lookahead).
 - Bridge strict v2: tempo 20–300 bool-rejected, decoded denylist
   (eval( hit vs evaluation OK), sanitize clamp [-8,8], FTZ 1e-30,

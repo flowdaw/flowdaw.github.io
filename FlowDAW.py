@@ -462,10 +462,10 @@ class FDNReverbV1:
     def reset(self):
         self.__init__(self.cfg)
 
-# --- PARAMS 9 V1 (2026-12-16) - single source of truth, 9 params ---
+# --- FLOWDAW CHAIN 9 V1 (renamed 2026-12-16, was PARAMS_9_V1) ---
 # Isolated FlowDAW parameter set. Param 9 is mix.
-PARAMS_9_V1 = {
-    "version": "PARAMS_9_V1",
+FLOWDAW_CHAIN_9_V1 = {
+    "version": "FLOWDAW_CHAIN_9_V1",
     "params": [
         {"id":"drive_db","min":0.0,"max":24.0,"default":6.0,"unit":"dB","map":"linear"},
         {"id":"tone_hz","min":200.0,"max":8000.0,"default":1200.0,"unit":"Hz","map":"log"},
@@ -477,18 +477,20 @@ PARAMS_9_V1 = {
         {"id":"width_pct","min":0.0,"max":95.0,"default":0.0,"unit":"%","map":"linear"},
         {"id":"mix_pct","min":0.0,"max":100.0,"default":100.0,"unit":"%","map":"linear"},
     ],
-    "sha": "params9-v1-drive-tone-thr-ratio-atk-rel-out-width-mix",
+    "sha": "flowdaw-chain9-v1-drive-tone-thr-ratio-atk-rel-out-width-mix",
 }
-def params9_validate(params):
+PARAMS_9_V1 = FLOWDAW_CHAIN_9_V1  # backwards-compatible alias (pre-rename name)
+
+def flowdaw_chain9_validate(params):
     # Returns (ok, errors). All 9 must be present, finite, in range.
     errs=[]
     if not isinstance(params, dict): return False, ["not dict"]
-    for p in PARAMS_9_V1["params"]:
+    for p in FLOWDAW_CHAIN_9_V1["params"]:
         v=params.get(p["id"])
         if v is None: errs.append(f"missing {p['id']}")
         elif _finite_float(v) is None: errs.append(f"non-finite {p['id']}")
         elif not (p["min"]<=float(v)<=p["max"]): errs.append(f"out of range {p['id']}={v}")
-    extra=[k for k in params.keys() if k not in [q["id"] for q in PARAMS_9_V1["params"]]]
+    extra=[k for k in params.keys() if k not in [q["id"] for q in FLOWDAW_CHAIN_9_V1["params"]]]
     if extra: errs.append(f"extra {extra}")
     return (len(errs)==0), errs
 
@@ -585,3 +587,5 @@ def main(argv=None):
 
 if __name__=="__main__":
     raise SystemExit(main())
+
+params9_validate = flowdaw_chain9_validate  # backwards-compatible alias

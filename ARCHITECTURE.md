@@ -1,4 +1,4 @@
-# Architecture - Tier 0..7 as implemented
+# FlowDAW Architecture — Signal Chain Stages 0..7 (contract Tiers 0..7)
 Signal flow, exact order:
 Tier 0 DC: y[n]=x[n]-x[n-1]+R*y[n-1], R=1-2*pi*fc/fs, fc=20 Hz. Attenuates DC; transients remain.
 Tier 1 Repair: HP RBJ fc=30 Hz, Q=0.7071. Attenuates sub-sonic content.

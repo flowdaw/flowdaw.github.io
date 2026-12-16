@@ -4,7 +4,7 @@ Each check pins a defect found measured in that hunt."""
 import math, os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import FlowDAW as F
-import bridge
+import flowdaw_session as bridge
 
 fails = 0
 def ck(name, cond):
@@ -59,7 +59,7 @@ def rms_db(seg):
     return 20*math.log10(max(math.sqrt(sum(v*v for v in seg)/len(seg)), 1e-12))
 ck("fdn tail alive at 0.5s", rms_db(imp[24000:48000]) > -130)
 ck("params9 huge int no crash", F.params9_validate({"ratio": 10**400})[0] is False)
-# Bridge
+# FlowDAW Session
 ck("bridge param range", bridge.parse_session_json('{"params":{"drive_db":99999}}')[0] is False)
 ck("bridge samples junk", bridge.parse_session_json('{"samples":[1,"a"]}')[0] is False)
 ck("bridge block type", bridge.parse_session_json('{"block":"x"}')[0] is False)

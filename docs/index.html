@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FlowDAW Web Test — Tier 0–7</title>
-<meta name="description" content="Browser test surface for the FlowDAW Tier 0-7 chain. Upload a WAV, process, verify, download.">
+<title>FlowDAW Engine — Signal Chain</title>
+<meta name="description" content="FlowDAW standalone DAW engine surface: signal chain stages 0-7. DAW timeline/tracks/mixer building. Upload a WAV, process, verify, download.">
 <style>
 :root{--bg:#0b1020;--card:rgba(255,255,255,.08);--line:rgba(255,255,255,.18);--txt:#f4f7ff;--mut:#aab6d3;--acc:#57d7ff;--acc2:#b388ff;--ok:#3ddc97;--bad:#ff6b81}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--txt);background:radial-gradient(900px 500px at 15% -10%,#274b8f 0,transparent 60%),radial-gradient(800px 500px at 90% 0,#5b2a86 0,transparent 55%),var(--bg);min-height:100vh}
@@ -39,15 +39,15 @@ a{color:var(--acc)}
 </head>
 <body>
 <main>
-<h1>Flow<span class="glow">DAW</span> Web Test</h1>
-<p class="sub">Tier 0–7 chain in your browser, mirroring the FlowDAW engine formulas. Upload a WAV, process it, check the verify meter, download the result. Everything runs locally — no file leaves your device. Version <b>web-1</b>.</p>
+<h1>Flow<span class="glow">DAW</span> Engine</h1>
+<p class="sub">Signal chain stages 0–7 in your browser, mirroring the FlowDAW engine formulas. Standalone DAW (transport, timeline, tracks, mixer, piano) is building slice by slice; this engine surface is live and verified today. Upload a WAV, process it, check the verify meter, download the result. Everything runs locally — no file leaves your device. Version <b>web-1</b>.</p>
 
 <section class="card" aria-label="Load and process">
 <div class="row">
 <label class="filebtn" for="file">Upload WAV</label>
 <input id="file" type="file" accept="audio/*,.wav">
 <button id="demo" type="button">Generate demo tone</button>
-<button id="process" class="primary" type="button" disabled>Process Tier 0–7</button>
+<button id="process" class="primary" type="button" disabled>Process Signal Chain</button>
 <button id="cancel" type="button" disabled>Cancel</button>
 </div>
 <p class="small" id="srcInfo">No audio loaded yet.</p>
@@ -78,14 +78,14 @@ a{color:var(--acc)}
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
-<div><b>Tier 0</b> DC blocker, fc 20 Hz, R = 1 − 2πfc/fs</div>
-<div><b>Tier 1</b> Repair high-pass 30 Hz RBJ, Q 0.7071</div>
-<div><b>Tier 2</b> LR4 crossover 120 Hz, low + high summed (does not mono-ize bass)</div>
-<div><b>Tier 3</b> EQ cut: low-pass 8 kHz RBJ before nonlinearity</div>
-<div><b>Tier 4</b> ADAA1 tanh saturation, drive above (0 = bypass, exact for |x|&le;1), 0.5-sample declared latency when active</div>
-<div><b>Tier 5</b> Compressor −18 dB, 4:1, knee 6 dB, 10/100 ms, sidechain HP 100 Hz</div>
-<div><b>Tier 6</b> No-op in this build (labelled, not faked)</div>
-<div><b>Tier 7</b> Smoothed export gain + hard ceiling ±1.0 — <b>not</b> a true-peak limiter; clipped samples counted</div>
+<div><b>Stage 0 · Clean</b> DC blocker, fc 20 Hz, R = 1 − 2πfc/fs</div>
+<div><b>Stage 1 · Repair</b> Repair high-pass 30 Hz RBJ, Q 0.7071</div>
+<div><b>Stage 2 · Crossover</b> LR4 crossover 120 Hz, low + high summed (does not mono-ize bass)</div>
+<div><b>Stage 3 · EQ Cut</b> EQ cut: low-pass 8 kHz RBJ before nonlinearity</div>
+<div><b>Stage 4 · Saturation</b> ADAA1 tanh saturation, drive above (0 = bypass, exact for |x|&le;1), 0.5-sample declared latency when active</div>
+<div><b>Stage 5 · Dynamics</b> Compressor −18 dB, 4:1, knee 6 dB, 10/100 ms, sidechain HP 100 Hz</div>
+<div><b>Stage 6 · Space</b> No-op in this build (labelled, not faked)</div>
+<div><b>Stage 7 · Output</b> Smoothed export gain + hard ceiling ±1.0 — <b>not</b> a true-peak limiter; clipped samples counted</div>
 </div>
 <p class="small">Stereo files: each channel runs its own identical chain state. Download is 16-bit WAV with seeded TPDF dither applied once, last. Browser decode may resample to your device rate; the chain runs at the decoded rate. This page is a test surface, not proof of the Windows exe.</p>
 </section>
@@ -99,7 +99,7 @@ a{color:var(--acc)}
 
 <script>
 "use strict";
-/* FlowDAW Tier 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
+/* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
 const $=id=>document.getElementById(id);
 const logEl=$("log");
 function log(msg,cls){const t=new Date().toISOString().slice(11,19);const line=document.createElement("div");if(cls)line.className=cls;line.textContent="["+t+"] "+msg;logEl.appendChild(line);logEl.scrollTop=logEl.scrollHeight;}
@@ -159,7 +159,7 @@ class Channel{constructor(sr,gainLin,drive){this.dc=new DCBlocker(20,sr);this.hp
   this.gain=new Smoother(0.01,sr,gainLin);this.gainLin=gainLin;this.clipped=0;}
  process(x){x=sanitize(x);x=this.dc.process(x);x=this.hp.process(x);x=this.lr4.process(x);
   x=this.eq.process(x);x=this.sat.process(x);x=this.comp.process(x);
-  /* Tier 6: no-op, labelled. */
+  /* Stage 6 Space: no-op in this build, labelled. */
   const y=x*this.gain.process(this.gainLin);
   if(!Number.isFinite(y))return 0;
   if(Math.abs(y)>1)this.clipped++;
@@ -325,7 +325,7 @@ $("verify").addEventListener("click",()=>{
   el.textContent=pass+"/"+checks.length+" PASS";
   el.className=pass===checks.length?"ok":"bad";});
 
-log("FlowDAW web test ready. Upload a WAV or generate the demo tone.");
+log("FlowDAW Engine ready. Upload a WAV or generate the demo tone.");
 </script>
 </body>
 </html>
