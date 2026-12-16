@@ -58,3 +58,19 @@ live page with real controls, and the web suite passes.
 - Live read-back + browser function check recorded in the follow-up
   entry after push; until then "live" is UNVERIFIED.
 - Music/email/Drive untouched: yes.
+
+### Follow-up 2026-12-17 ~00:33 CET — pushed + live read-back
+- Push commit `b492e235cc48dbeb381a67b40b838f6884d3fd3f` to
+  `flowdaw/flowdaw.github.io` main (8 paths: index, docs/index, 4 module
+  copies under docs/, tests/test_web.mjs, EVIDENCE.md).
+- Live `https://flowdaw.github.io/` after Pages lag (~40 s, web-2 → web-3):
+  200, 52,112 bytes, sha256 `5838729b…b02e`, `cmp` vs local IDENTICAL.
+- Live module URLs all 200 and `cmp` IDENTICAL to local:
+  mixer 17,358 B, piano 22,111 B, sequencer 13,751 B, project 22,011 B.
+- Browser render check: headless Chromium `--dump-dom` on the identical
+  bytes served locally (external network blocked in this VM's Chrome,
+  `ERR_TUNNEL_CONNECTION_FAILED`; live bytes proven identical above):
+  DOM 84,025 bytes, 4 mixer strips, 272 grid cells
+  (piano 13×16=208 + sequencer 4×16=64), 18 cells on
+  (4 piano notes + 14 sequencer steps), ready log line present.
+- Manager PC retest remains the deciding proof for audible playback.
