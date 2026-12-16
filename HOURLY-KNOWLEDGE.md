@@ -145,3 +145,183 @@ hard-knee fix, oracle 18/18, commit b5a6a35 live. Not redone.
    engine merge only after diff audit vs repo FlowDAW.py/bridge.py
    with oracle per adopted function. Default: repo files win
    where hourly regresses (knee=0 precedent).
+
+## Manager 18-section summary integrated (2026-12-16 23:33 CET)
+
+Manager clarification: the HOURLY material is FlowDAW. The
+9-parameter set is PARAMS_9_V1 in all pushed FlowDAW files,
+zero other-project references (grep-verified before push).
+
+### 1. Project status / merge rule / canonicals
+
+- Merge BLOCKED until Verify = 0 FAIL in C on Windows + RT
+  alloc 0 + loopback latency + full AES17. Python 74 PASS /
+  3 WARN / 0 FAIL is NOT merge.
+- Canonicals hash-verified here 2026-12-16 against the extracted
+  HOURLY zip (sha256sum, prefixes match Manager summary):
+  - FlowDAW.py v8, 28502 bytes,
+    3fe4e126ead6aff3119dd9cf2d154066e4147928b580238a7464d5f12765ad36
+  - bridge.py v11, 12727 bytes,
+    ef4ce9c578c9fa19bb4bc806d92929c0475773c182fe85d5750fb024ee2792e6
+  - plugin_lab.py v6, 23702 bytes,
+    c5527c80b1e963707105a7efd01a90b8c24f9d15c52e706e14893aa53978bc76
+  - flow_verify_hourly.py, 31064 bytes,
+    0680262a214928b8769d1e608815ebbec589eddc9ecbcdff94eabbe4fe998612
+- Root reverts to v3 stubs every hour in the other AI's run:
+  backup, promote, re-verify from hashes. Here: repo is the
+  single-writer canonical, hash-pin before trusting any import.
+
+### 2. Maths foundations
+
+Sampling, Nyquist, dB 20*log10, RMS, loudness law 6.02 dB per
+doubling, true-peak, DFT, SRC FFT, THD, IMD CCIF, ESR/null,
+Bark/ERB, pink 1/f, masking. RBJ full cookbook (LPF/HPF/BPF/
+Notch/Peaking/LowShelf/HighShelf, w0, alpha, cos w0, normalised
+b,a). TPT g=tan(pi*fc/fs), LP/HP/DC-blocker, DC tails ~3.36e-18,
+sine at fc gain 0.7071067812. SVF, LR4 LP+HP=1.0, comb, pan
+constant-power L^2+R^2=1, MS encode/decode err 0.0.
+
+### 3. RBJ computed sweep
+
+5 filter types x fc x Q with computed w0, alpha, b, a: actual
+numbers, not just formulas. Queued as repo oracle (TODO-030).
+
+### 4. Nonlinear DSP
+
+tanh, safe F_tanh, logcosh stable |x|>20 -> |x|-log2, ADAA
+(F(x_n)-F(x_{n-1}))/(x_n-x_{n-1}), fold, GRU zero-init, ADAA
+measured 500 Hz / 1 kHz, fold const + sine.
+
+### 5. Oscillators
+
+Naive saw/square/triangle, PolyBLEP, PolyBLAMP, alias folding,
+ideal H3/H1 saw 0.333, square 0.333, triangle 0.111. Measured
+220 Hz within 0.5%; 4000 Hz saw -19.6%; 6000 Hz 0.1716 vs
+0.3333, disclosed method limit at f/fs=0.125, not a hidden
+FAIL. Square via sign(saw): no alias benefit by design.
+
+### 6. Dynamics, the new FAIL
+
+Static curve hard/soft knee, knee sweep. Expected
+comp_static_db(-18,-18,4,0) = -18.0; measured ZeroDivisionError
+in both hourly files (divides by 2*knee, no knee==0 branch).
+Neighbours pass; verifier misses it (C07 uses knee=6). Fix =
+versioned hard-knee branch + new gate. Status: fixed in repo
+flowdaw_plugin_lab.py, oracle at/below/above (TODO-001 done,
+TODO-002 gate queued). Sidechain HPF, envelope
+alpha=exp(-1/(tau*fs)), GR, attack/release measured.
+
+### 7. Filters in chain
+
+Ladder k=res*4, halfband 127-tap, sinc, render_chain vs
+StatefulRenderChain block-invariance diff 0.0, sr-threaded chain.
+
+### 8. FDN
+
+A=(2/N)J-I, delays [1557,1617,1491,1422], Householder matrix,
+first taps 0.0625 x4, DC theory 0.125/(1-fb), Schroeder EDC
+-5 to -35 dB fit, RT60=-60/m; fb 0.65 slope -117.323 dB/s ->
+0.5114 s; fb 0.9 slope -28.829 dB/s -> 2.0812 s.
+
+### 9. PARAMS_9_V1
+
+9 params all [0,1], dict-required, validation errors, cutoff
+map fc=20*1080^cutoff (0.5 -> 657.27 Hz), resonance
+Q=0.5+9.5*res, limiter hard clip +/-1.0, process vs render
+oscillator difference, extremes all-0 / all-1.
+
+### 10. Chorus / Phaser
+
+Chorus fractional delay + LFO; phaser 4x allpass; measured
+depth/rate/silence/DC/hostile.
+
+### 11. Bridge
+
+Strict v2, tempo 20-300 bool-rejected, denylist decoded
+unicode escapes, eval( vs evaluation distinction, open(
+false-positive tradeoff, track allowlist, gain/pan/volume/
+mute/solo/enabled boundaries, plugins/clips list-only,
+sanitize clamp [-8,8], FTZ 1e-30, cycle-safe, depth >500 ->
+single 0.0, atomic UTF-8 no .tmp, timeout does not kill thread.
+
+### 12. Verify / Log / Memory
+
+77 gates, 74 PASS / 3 WARN / 0 FAIL, WARNs A05/A08/X01, C17
+promotion trap, gap C07 misses knee=0. Reproduced here after
+path fix, stdout hash identical to recorded hash.
+
+### 13. C / Windows EXE / RT / AES17 / VST3
+
+C++20 framework-free core + thin iPlug2 wrapper, parity required
+for every Python fix. WASAPI/ASIO/MMCSS/minidump/RT alloc 0/
+loopback/AES17/VST3 host proof: all UNVERIFIED.
+
+### 14. Deploy
+
+FlowDAW deploy is done at https://flowdaw.github.io/ (own
+organisation, own repo, automatic verified pushes with live
+read-back). No domain purchase or DNS step in this queue.
+
+### 15. TODO-001..040 mapped to continuous build
+
+Status key: done = verified in repo/live; blocked = external
+gate named; queued = slice in hourly continuous build.
+DAW slices: S1 transport, S2 timeline, S3 tracks, S4 mixer,
+S5 piano, S6 sequencer/drums, S7 import, S8 meters,
+S9 export, S10 save/load. Engine slices: E1 verifier,
+E2 oscillator, E3 bridge, E4 SRC/limiter, E5 stereo,
+E6 C port, E7 Windows/RT proof.
+
+| TODO | Item | Slice | Status |
+|---|---|---|---|
+| 001 | knee=0 hard-knee fix | E1 | done, oracle 18/18 |
+| 002 | verifier knee=0 gate (78 gates) | E1 | queued |
+| 003 | C port plugin lab parity | E6 | queued |
+| 004 | C port bridge parity | E6 | queued |
+| 005 | Windows compile CI | E7 | blocked, Workflows permission |
+| 006 | WASAPI device path | E7 | blocked, Windows proof |
+| 007 | ASIO (terms check first) | E7 | blocked |
+| 008 | MMCSS Pro Audio | E7 | blocked, Windows proof |
+| 009 | minidump local-only | E7 | blocked, Windows proof |
+| 010 | VST3 FL Studio proof | E7 | blocked, Windows + host |
+| 011 | PolyBLEP square true two-discontinuity | E2 | queued |
+| 012 | PolyBLEP high-f oversample 4x | E2 | queued |
+| 013 | Bridge plugin/clip schema v3 | E3 | queued |
+| 014 | Stereo silent-zeroing -> explicit error | E5 | queued |
+| 015 | FDN RT60-fitted damping | E2 | queued |
+| 016 | List-params silent fallback footgun | E3 | queued |
+| 017 | Duplicate-key strict JSON | E3 | queued |
+| 018 | Root revert fix, hash-pinned promotion | E1 | done, repo canonical |
+| 019 | Verifier docstring versions | E1 | queued |
+| 020 | Polyphase Kaiser SRC | E4 | queued |
+| 021 | Lookahead true-peak limiter | E4 | queued |
+| 022 | Stereo path per-channel state | E5 | queued |
+| 023 | RT alloc-0 proof | E7 | blocked, Windows proof |
+| 024 | Loopback latency measure | E7 | blocked, Windows device |
+| 025 | Full AES17 in C | E7 | blocked, Windows compile |
+| 026 | EXE packaging single-file | E7 | blocked, CI permission |
+| 027 | Deploy own site | - | done, flowdaw.github.io live |
+| 028 | Hourly continuous build | - | done, hourly cron |
+| 029 | Hourly engine diff audit vs repo | E1 | queued |
+| 030 | RBJ computed sweep oracle | E2 | queued |
+| 031 | Maths foundations reference doc | E2 | queued |
+| 032 | Transport play/stop/loop/tempo | S1 | queued |
+| 033 | Timeline clips/zoom/snap | S2 | queued |
+| 034 | Tracks audio/MIDI, arm/mute/solo | S3 | queued |
+| 035 | Mixer fader/pan/sends/meters | S4 | queued |
+| 036 | Piano roll | S5 | queued |
+| 037 | Step sequencer + drums | S6 | queued |
+| 038 | Import WAV/MIDI hostile-safe | S7 | queued |
+| 039 | Meters + export mixdown TPDF | S8/S9 | queued |
+| 040 | Save/load session strict bridge | S10 | queued |
+
+### 16-18. Extra sweeps + reproduction
+
+Pan, loudness, LR4, Nyquist, FDN, PARAMS_9_V1, SVF, envelope,
+dB, wavelength, sanitize/schema/track sweeps recorded in the
+hourly record. Reproduction anchors kept: knee crash input
+comp_static_db(-18,-18,4,0); PolyBLEP 6 kHz H3/H1 0.1716 vs
+0.3333; FDN DC 0.125/(1-fb); cutoff 0.5 -> 657.27 Hz; bridge
+denylist/sanitize/atomic/timeout probes in section 11. Next
+hour checklist: hash-pin canonicals, run verifier, never hide
+FAIL, merge stays BLOCKED until section 1 gates pass.
