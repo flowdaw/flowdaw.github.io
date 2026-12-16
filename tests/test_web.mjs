@@ -17,12 +17,16 @@ const check = (name, ok, detail = "") => {
 // --- DOM stub ---
 function makeEl(id) {
   return {
-    id, children: [], style: {}, className: "", textContent: "", value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : "",
+    id, children: [], style: {}, className: "", textContent: "", title: "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
-    _handlers: {},
+    _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
+    setAttribute(k, v) { this._attrs[k] = v; },
+    getBoundingClientRect() { return { left: 0, width: 800 }; },
+    getContext() { return { clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }; },
     appendChild(c) { this.children.push(c); return c; },
-    remove() {}, click() { if (this._handlers.click) return this._handlers.click(); },
+    remove() {}, click() { if (this._handlers.click) return this._handlers.click({ currentTarget: this, target: this }); },
   };
 }
 const els = {};
@@ -37,20 +41,23 @@ class FakeBuffer {
   copyToChannel(src, c) { this.data[c].set(src); }
 }
 class FakeCtx {
-  constructor() { this.destination = {}; }
+  constructor() { this.destination = {}; this.currentTime = 100; this.sources = []; }
   createBuffer(ch, n, sr) { return new FakeBuffer(ch, n, sr); }
-  createBufferSource() { return { buffer: null, connect() {}, start() {}, stop() {} }; }
+  createGain() { return { gain: { value: 1 }, connect() {} }; }
+  createBufferSource() { const src = { buffer: null, starts: [], connect() {}, start(w, o, d) { this.starts.push([w, o, d]); }, stop() { this.stopped = true; } }; this.sources.push(src); return src; }
   async decodeAudioData() { throw new Error("stub"); }
   resume() {}
 }
+const winHandlers = {};
 const sandbox = {
   document: documentStub, console, setTimeout, BigInt, Math, Number, Float32Array, ArrayBuffer, DataView, Blob,
+  requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   URL: { createObjectURL: () => "blob:stub", revokeObjectURL() {} },
-  window: { AudioContext: FakeCtx, addEventListener() {} },
+  window: { AudioContext: FakeCtx, innerWidth: 1200, addEventListener(ev, fn) { winHandlers[ev] = fn; }, removeEventListener() {} },
 };
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
-const src = m[1] + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16,sanitize,dbAmp,makeRng};";
+const src = m[1] + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16,sanitize,dbAmp,makeRng,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx};";
 vm.runInContext(src, sandbox);
 const api = sandbox.__api;
 check("script loads headless", !!api);
@@ -160,6 +167,59 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
 {
   const root = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   check("root index identical to docs/index", root === html);
+}
+
+
+{
+  // S1-S3 transport math oracle (presence/efficacy/leak)
+  const T = api.TransportMath;
+  check("S1 bpm clamp", T.clampBpm(10) === 40 && T.clampBpm(999) === 240 && T.clampBpm(NaN) === 120 && T.clampBpm(120) === 120);
+  check("S1 secPerBeat 120bpm", T.secPerBeat(120) === 0.5 && T.secPerBeat(60) === 1);
+  check("S1 project 8 bars 120bpm = 16s", T.projectSec(8, 120) === 16);
+  const bb = T.barBeatAt(2.5, 120);
+  check("S2 barBeat 2.5s@120 = bar2 beat2", bb.bar === 2 && bb.beat === 2, JSON.stringify(bb));
+  check("S2 secondsAtBar roundtrip", T.secondsAtBar(1, 120) === 2 && T.barBeatAt(T.secondsAtBar(3, 90), 90).bar === 4);
+  check("S2 snapBeat", T.snapBeat(0.74, 120) === 0.5 && T.snapBeat(0.76, 120) === 1);
+  const clip = { start: 2, duration: 4 };
+  check("S3 schedule before clip", JSON.stringify(T.clipSchedule(clip, 0, 16)) === JSON.stringify({ whenOffset: 2, offset: 0, duration: 4 }));
+  check("S3 schedule inside clip", JSON.stringify(T.clipSchedule(clip, 3, 16)) === JSON.stringify({ whenOffset: 0, offset: 1, duration: 3 }));
+  check("S3 schedule after clip null", T.clipSchedule(clip, 6, 16) === null && T.clipSchedule(null, 0, 16) === null);
+  check("S3 schedule clipped at project end", T.clipSchedule({ start: 14, duration: 10 }, 0, 16).duration === 2);
+  check("S3 mute/solo audible law", T.trackAudible({ mute: false, solo: false }, false) === true &&
+    T.trackAudible({ mute: true, solo: true }, true) === false &&
+    T.trackAudible({ mute: false, solo: false }, true) === false &&
+    T.trackAudible({ mute: false, solo: true }, true) === true);
+  check("S1 DAW section visible + honest not-yet", html.includes("1 · DAW — transport, timeline, tracks") &&
+    html.includes("Mixer") && html.includes("Piano roll") && html.includes("Not yet"));
+  check("S2 ruler/tracks/playhead present", html.includes('id="dawRuler"') && html.includes('id="dawTracks"') && html.includes('id="playhead"'));
+}
+{
+  // S1-S3 UI flow: demo assigns clip to armed track, play schedules, pause/stop/seek/loop/space
+  await els.demo._handlers.click();
+  check("S3 demo clip assigned armed track1", !!api.daw.tracks[0].clip && els.dawPlay.disabled === false);
+  api.daw.tracks[1].arm = true; api.daw.tracks[0].arm = false;
+  await els.demo._handlers.click();
+  check("S3 arm track2 receives next clip", !!api.daw.tracks[1].clip);
+  api.daw.tracks[0].arm = true; api.daw.tracks[1].arm = false;
+  els.dawPlay._handlers.click();
+  check("S1 play schedules sources + pause label", api.daw.playing === true && /Pause/.test(els.dawPlay.textContent) &&
+    api.ctx().sources.some(s => s.starts.length === 1));
+  els.dawPlay._handlers.click();
+  check("S1 pause freezes", api.daw.playing === false && /Play/.test(els.dawPlay.textContent));
+  els.dawLoop._handlers.click({ currentTarget: els.dawLoop });
+  check("S1 loop toggle aria", api.daw.loop === true && els.dawLoop._attrs["aria-pressed"] === "true");
+  api.dawSeek(2);
+  check("S2 seek pos + readout", api.daw.pos === 2 && /Bar 2/.test(els.dawPos.textContent), els.dawPos.textContent);
+  els.dawStop._handlers.click();
+  check("S1 stop returns start", api.daw.pos === 0 && api.daw.playing === false);
+  let prevented = false;
+  winHandlers.keydown({ code: "Space", key: " ", target: { tagName: "BODY" }, preventDefault() { prevented = true; } });
+  check("S1 space plays", prevented && api.daw.playing === true);
+  winHandlers.keydown({ code: "Space", key: " ", target: { tagName: "BODY" }, preventDefault() {} });
+  check("S1 space pauses", api.daw.playing === false);
+  els.dawBpm.value = "60"; els.dawBpm._handlers.change({ target: els.dawBpm });
+  check("S1 bpm change 60 project 32s", api.daw.bpm === 60 && api.TransportMath.projectSec(api.daw.bars, api.daw.bpm) === 32);
+  els.dawBpm.value = "120"; els.dawBpm._handlers.change({ target: els.dawBpm });
 }
 
 console.log(failures ? `TOTAL FAILs=${failures}` : "TOTAL FAILs=0");

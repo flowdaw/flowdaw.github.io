@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FlowDAW Engine — Signal Chain</title>
-<meta name="description" content="FlowDAW standalone DAW engine surface: signal chain stages 0-7. DAW timeline/tracks/mixer building. Upload a WAV, process, verify, download.">
+<title>FlowDAW — Standalone DAW</title>
+<meta name="description" content="FlowDAW standalone DAW: transport, timeline, 4 tracks, signal chain stages 0-7. Mixer and piano roll not yet built.">
 <style>
 :root{--bg:#0b1020;--card:rgba(255,255,255,.08);--line:rgba(255,255,255,.18);--txt:#f4f7ff;--mut:#aab6d3;--acc:#57d7ff;--acc2:#b388ff;--ok:#3ddc97;--bad:#ff6b81}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--txt);background:radial-gradient(900px 500px at 15% -10%,#274b8f 0,transparent 60%),radial-gradient(800px 500px at 90% 0,#5b2a86 0,transparent 55%),var(--bg);min-height:100vh}
@@ -35,14 +35,72 @@ progress{width:100%;height:14px;accent-color:var(--acc)}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:#ffd166}
 .small{font-size:13px;color:var(--mut);line-height:1.55}
 a{color:var(--acc)}
+
+.daw{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 18px 50px rgba(0,0,0,.45)}
+.daw h2{font-size:24px;margin:0 0 6px}
+.transport{position:sticky;top:0;z-index:5;background:rgba(5,8,18,.92);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.transport button{min-height:48px;min-width:48px}
+button[aria-pressed="true"]{background:linear-gradient(90deg,#1e88c7,#7c4dff);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pos{font-variant-numeric:tabular-nums;font-size:17px;font-weight:700}
+input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--txt);font-size:16px}
+.tlwrap{overflow-x:auto;margin-top:12px;border:1px solid var(--line);border-radius:14px;background:rgba(0,0,0,.25)}
+.tlinner{min-width:720px;position:relative}
+.ruler{position:relative;height:34px;margin-left:190px;border-bottom:1px solid var(--line);cursor:pointer;background:rgba(255,255,255,.05)}
+.ruler span{position:absolute;top:4px;font-size:11px;color:var(--mut);transform:translateX(3px)}
+.ruler i{position:absolute;bottom:0;width:1px;height:10px;background:var(--mut);opacity:.55}
+.ruler i.bar{height:18px;background:var(--acc);opacity:.9}
+.track{display:flex;border-bottom:1px solid var(--line);min-height:86px}
+.thead{width:190px;flex:0 0 190px;padding:8px;border-right:1px solid var(--line);background:rgba(255,255,255,.04)}
+.thead b{display:block;margin-bottom:6px}
+.thead .row{gap:5px}.thead button{padding:7px 10px;font-size:13px;min-height:38px}
+.thead input[type=range]{width:100%}
+.lane{position:relative;flex:1;cursor:pointer;background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 12.5%)}
+.clip{position:absolute;top:10px;height:64px;border-radius:10px;background:linear-gradient(180deg,rgba(87,215,255,.45),rgba(124,77,255,.45));border:1px solid var(--acc);overflow:hidden;cursor:grab;min-width:34px}
+.clip canvas{width:100%;height:42px;display:block}
+.clip span{font-size:11px;padding:2px 6px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{position:absolute;inset:10px;border:1px dashed var(--line);border-radius:10px;color:var(--mut);display:flex;align-items:center;justify-content:center;font-size:13px}
+#playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--acc);left:190px;pointer-events:none;z-index:4;box-shadow:0 0 10px var(--acc)}
+.notyet{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.notyet div{border:1px dashed var(--line);border-radius:12px;padding:12px;color:var(--mut)}
+.badge{border:1px solid var(--line);border-radius:99px;padding:2px 8px;font-size:11px}
+@media(max-width:640px){.thead{width:150px;flex-basis:150px}.ruler{margin-left:150px}#playhead{left:150px}}
 </style>
 </head>
 <body>
 <main>
-<h1>Flow<span class="glow">DAW</span> Engine</h1>
-<p class="sub">Signal chain stages 0–7 in your browser, mirroring the FlowDAW engine formulas. Standalone DAW (transport, timeline, tracks, mixer, piano) is building slice by slice; this engine surface is live and verified today. Upload a WAV, process it, check the verify meter, download the result. Everything runs locally — no file leaves your device. Version <b>web-1</b>.</p>
+<h1>Flow<span class="glow">DAW</span></h1>
+<p class="sub"><b>DAW live below:</b> transport, timeline and 4 tracks with real Web Audio playback. Mixer and piano roll are not built yet. Engine signal chain stages 0–7 are underneath. Everything runs locally — no file leaves your device. Version <b>web-2</b>.</p>
+
+
+<section class="card daw" aria-labelledby="dawHeading">
+<h2 id="dawHeading">1 · DAW — transport, timeline, tracks</h2>
+<p class="small">Press <b>Generate demo tone</b> below or upload a WAV: the clip lands on the armed track. Arm another track and load again to build up 4 tracks. Drag a clip to move it. Click the ruler or a lane to seek. Space plays/pauses.</p>
+<div class="transport" role="group" aria-label="DAW transport">
+<button id="dawStart" type="button" aria-label="Return to start">⏮ Start</button>
+<button id="dawPlay" class="primary" type="button" aria-label="Play DAW timeline" aria-pressed="false" disabled>▶ Play</button>
+<button id="dawStop" type="button" aria-label="Stop DAW timeline">⏹ Stop</button>
+<button id="dawLoop" type="button" aria-label="Loop DAW timeline" aria-pressed="false">Loop</button>
+<label class="ctl">Tempo (BPM)<input id="dawBpm" type="number" min="40" max="240" step="1" value="120"></label>
+<label class="ctl">Bars<select id="dawBars" aria-label="Project length in bars"><option>4</option><option selected>8</option><option>16</option></select></label>
+<span class="pos" id="dawPos">Bar 1 · Beat 1 · 0:00.0</span>
+<span class="small">4/4</span>
+</div>
+<p class="small" id="dawState" aria-live="polite">Stopped. Add audio to a track to enable Play.</p>
+<label class="ctl">Playhead position (bars)<input id="dawSeek" type="range" min="0" max="8" step="0.01" value="0" aria-label="Playhead position in bars"></label>
+<div class="tlwrap"><div class="tlinner" id="tlInner">
+<div class="ruler" id="dawRuler" role="button" tabindex="0" aria-label="Timeline ruler, click to seek"></div>
+<div id="dawTracks"></div>
+<div id="playhead" aria-hidden="true"></div>
+</div></div>
+<div class="notyet">
+<div><b>Mixer</b> <span class="badge">Not yet</span><br>Track volume is in each track header for now.</div>
+<div><b>Piano roll</b> <span class="badge">Not yet</span><br>MIDI note editing is not available in this build.</div>
+</div>
+</section>
 
 <section class="card" aria-label="Load and process">
+<h2 style="margin-top:0">2 · Engine — signal chain stages 0–7</h2>
 <div class="row">
 <label class="filebtn" for="file">Upload WAV</label>
 <input id="file" type="file" accept="audio/*,.wav">
@@ -202,7 +260,7 @@ function setSource(buf,name){srcBuf=buf;outChannels=null;
   $("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
   $("process").disabled=false;$("playIn").disabled=false;
   $("playOut").disabled=true;$("download").disabled=true;
-  log("Loaded "+name+" ("+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s)","ok");}
+  log("Loaded "+name+" ("+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s)","ok");dawAssignClip(buf,name);}
 
 $("file").addEventListener("change",async e=>{
   const f=e.target.files[0];if(!f)return;
@@ -325,7 +383,148 @@ $("verify").addEventListener("click",()=>{
   el.textContent=pass+"/"+checks.length+" PASS";
   el.className=pass===checks.length?"ok":"bad";});
 
-log("FlowDAW Engine ready. Upload a WAV or generate the demo tone.");
+
+/* ===== FlowDAW S1 transport + S2 timeline + S3 tracks ===== */
+const TransportMath={
+ clampBpm:b=>{b=Number(b);return Number.isFinite(b)?Math.max(40,Math.min(240,b)):120;},
+ secPerBeat:b=>60/TransportMath.clampBpm(b),
+ projectSec:(bars,bpm)=>Math.max(1,bars)*4*TransportMath.secPerBeat(bpm),
+ barBeatAt:(sec,bpm)=>{const beats=Math.max(0,sec)/TransportMath.secPerBeat(bpm);
+   return{bar:Math.floor(beats/4)+1,beat:Math.floor(beats%4)+1,beatFloat:beats};},
+ secondsAtBar:(bar,bpm)=>Math.max(0,bar)*4*TransportMath.secPerBeat(bpm),
+ snapBeat:(sec,bpm)=>Math.round(Math.max(0,sec)/TransportMath.secPerBeat(bpm))*TransportMath.secPerBeat(bpm),
+ trackAudible:(t,anySolo)=>!t.mute&&(!anySolo||t.solo),
+ clipSchedule:(clip,pos,projSec)=>{if(!clip||!(clip.duration>0))return null;
+   const start=clip.start||0,end=start+clip.duration;
+   if(pos>=end||pos>=projSec)return null;
+   const whenOffset=Math.max(0,start-pos);
+   const offset=Math.max(0,pos-start);
+   const duration=Math.min(clip.duration-offset,projSec-pos-whenOffset);
+   return duration>0?{whenOffset,offset,duration}:null;}
+};
+const daw={bpm:120,bars:8,pos:0,playing:false,loop:false,startedAt:0,startPos:0,sources:[],raf:0,
+ tracks:[1,2,3,4].map(i=>({name:"Track "+i,mute:false,solo:false,arm:i===1,gain:0.9,clip:null,gainNode:null}))};
+function dawProjSec(){return TransportMath.projectSec(daw.bars,daw.bpm);}
+function dawAnySolo(){return daw.tracks.some(t=>t.solo);}
+function dawHasClip(){return daw.tracks.some(t=>t.clip);}
+function dawFmtPos(sec){const bb=TransportMath.barBeatAt(sec,daw.bpm);
+ const m=Math.floor(sec/60),ss=(sec%60).toFixed(1).padStart(4,"0");
+ return "Bar "+bb.bar+" · Beat "+bb.beat+" · "+m+":"+ss;}
+function dawRenderRuler(){const r=$("dawRuler");if(!r||!r.appendChild)return;r.innerHTML="";
+ for(let bar=0;bar<daw.bars;bar++){for(let beat=0;beat<4;beat++){
+  const pct=(bar*4+beat)/(daw.bars*4)*100;const tick=document.createElement("i");
+  tick.className=beat===0?"bar":"";tick.style.left=pct+"%";r.appendChild(tick);
+  if(beat===0){const lab=document.createElement("span");lab.textContent=String(bar+1);lab.style.left=pct+"%";r.appendChild(lab);}}}}
+function dawDrawWave(canvas,buf){if(!canvas||!canvas.getContext)return;
+ const g=canvas.getContext("2d");if(!g)return;const W=canvas.width=480,H=canvas.height=84;
+ g.clearRect(0,0,W,H);g.strokeStyle="#57d7ff";g.beginPath();
+ const d=buf.getChannelData(0),step=Math.max(1,Math.floor(d.length/W));
+ for(let x=0;x<W;x++){let peak=0;const base=x*step;
+  for(let i=0;i<step;i+=Math.max(1,Math.floor(step/32)))peak=Math.max(peak,Math.abs(d[Math.min(d.length-1,base+i)]||0));
+  g.moveTo(x,H/2-peak*H/2);g.lineTo(x,H/2+peak*H/2);}g.stroke();}
+function dawRenderTracks(){const host=$("dawTracks");if(!host||!host.appendChild)return;host.innerHTML="";
+ const proj=dawProjSec();
+ daw.tracks.forEach((t,idx)=>{
+  const row=document.createElement("div");row.className="track";
+  const head=document.createElement("div");head.className="thead";
+  const title=document.createElement("b");title.textContent=t.name;head.appendChild(title);
+  const btns=document.createElement("div");btns.className="row";
+  [["mute","M","Mute"],["solo","S","Solo"],["arm","Arm","Arm"]].forEach(([key,label,word])=>{
+   const b=document.createElement("button");b.type="button";b.textContent=label;
+   b.setAttribute("aria-label",word+" "+t.name);b.setAttribute("aria-pressed",String(!!t[key]));
+   b.addEventListener("click",()=>{if(key==="arm")daw.tracks.forEach(x=>x.arm=false);
+     t[key]=key==="arm"?true:!t[key];dawApplyGains();dawRenderTracks();
+     log(t.name+" "+word.toLowerCase()+" "+(t[key]?"on":"off"));});
+   btns.appendChild(b);});
+  head.appendChild(btns);
+  const vol=document.createElement("input");vol.type="range";vol.min="0";vol.max="1.25";vol.step="0.01";vol.value=String(t.gain);
+  vol.setAttribute("aria-label",t.name+" volume");
+  vol.addEventListener("input",()=>{t.gain=Number(vol.value);dawApplyGains();});
+  head.appendChild(vol);
+  const lane=document.createElement("div");lane.className="lane";
+  lane.setAttribute("aria-label",t.name+" lane, click to seek");
+  lane.addEventListener("click",e=>{if(e.target!==lane)return;dawSeekFromEvent(e,lane);});
+  if(t.clip){const clip=document.createElement("div");clip.className="clip";
+   clip.style.left=(t.clip.start/proj*100)+"%";
+   clip.style.width=Math.max(3,t.clip.duration/proj*100)+"%";
+   clip.title=t.clip.name+" — drag to move";
+   const cv=document.createElement("canvas");clip.appendChild(cv);
+   const lab=document.createElement("span");lab.textContent=t.clip.name+" · "+t.clip.duration.toFixed(2)+" s";
+   clip.appendChild(lab);lane.appendChild(clip);dawDrawWave(cv,t.clip.buffer);
+   clip.addEventListener("pointerdown",e=>{e.preventDefault();
+     const laneW=lane.getBoundingClientRect().width,startX=e.clientX,orig=t.clip.start;
+     const move=ev=>{const dSec=(ev.clientX-startX)/laneW*proj;
+       t.clip.start=Math.max(0,Math.min(proj-t.clip.duration,TransportMath.snapBeat(orig+dSec,daw.bpm)));
+       clip.style.left=(t.clip.start/proj*100)+"%";};
+     const up=()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);
+       log(t.clip.name+" moved to "+dawFmtPos(t.clip.start));dawRenderTracks();};
+     window.addEventListener("pointermove",move);window.addEventListener("pointerup",up);});
+  }else{const empty=document.createElement("div");empty.className="empty";
+   empty.textContent="Empty — arm this track, then load audio";lane.appendChild(empty);}
+  row.appendChild(head);row.appendChild(lane);host.appendChild(row);});
+ dawUpdatePlayhead();}
+function dawUpdatePlayhead(){const proj=dawProjSec(),frac=proj?Math.max(0,Math.min(1,daw.pos/proj)):0;
+ const headW=window.innerWidth<=640?150:190;
+ const ph=$("playhead");if(ph&&ph.style)ph.style.left="calc("+headW+"px + (100% - "+headW+"px) * "+frac+")";
+ const pos=$("dawPos");if(pos)pos.textContent=dawFmtPos(daw.pos);
+ const seek=$("dawSeek");if(seek){seek.max=String(daw.bars);seek.value=String(frac*daw.bars);}}
+function dawState(msg){const el=$("dawState");if(el)el.textContent=msg;}
+function dawApplyGains(){const anySolo=dawAnySolo();
+ daw.tracks.forEach(t=>{if(t.gainNode)t.gainNode.gain.value=TransportMath.trackAudible(t,anySolo)?t.gain:0;});}
+function dawStopSources(){daw.sources.forEach(s=>{try{s.onended=null;s.stop();}catch(e){}});daw.sources=[];}
+function dawSchedule(){const c=ctx();dawStopSources();
+ const proj=dawProjSec(),anySolo=dawAnySolo(),t0=c.currentTime+0.06;
+ daw.startedAt=t0;daw.startPos=daw.pos;
+ daw.tracks.forEach(t=>{const sch=TransportMath.clipSchedule(t.clip,daw.pos,proj);if(!sch)return;
+  const src=c.createBufferSource();src.buffer=t.clip.buffer;
+  const g=c.createGain();g.gain.value=TransportMath.trackAudible(t,anySolo)?t.gain:0;
+  src.connect(g);g.connect(c.destination);t.gainNode=g;
+  src.start(t0+sch.whenOffset,sch.offset,sch.duration);daw.sources.push(src);});
+ daw.playing=true;$("dawPlay").textContent="⏸ Pause";
+ $("dawPlay").setAttribute("aria-pressed","true");$("dawPlay").setAttribute("aria-label","Pause DAW timeline");
+ dawState("Playing from "+dawFmtPos(daw.pos)+(daw.loop?" · loop on":""));
+ const tick=()=>{if(!daw.playing)return;
+   daw.pos=daw.startPos+(ctx().currentTime-daw.startedAt);
+   if(daw.pos>=proj){if(daw.loop){daw.pos=0;dawSchedule();return;}
+     daw.pos=proj;dawPause(false);dawState("Stopped at end · "+dawFmtPos(daw.pos));return;}
+   dawUpdatePlayhead();daw.raf=requestAnimationFrame(tick);};
+ cancelAnimationFrame(daw.raf);daw.raf=requestAnimationFrame(tick);}
+function dawPlay(){if(!dawHasClip()){log("DAW: add audio to a track first","warn");return;}
+ if(daw.pos>=dawProjSec())daw.pos=0;ctx().resume();dawSchedule();log("DAW playing · "+daw.bpm+" BPM · "+daw.bars+" bars");}
+function dawPause(announce=true){if(daw.playing)daw.pos=Math.min(dawProjSec(),daw.startPos+Math.max(0,ctx().currentTime-daw.startedAt));
+ daw.playing=false;cancelAnimationFrame(daw.raf);dawStopSources();
+ const b=$("dawPlay");if(b){b.textContent="▶ Play";b.setAttribute("aria-pressed","false");b.setAttribute("aria-label","Play DAW timeline");}
+ dawUpdatePlayhead();if(announce)dawState("Paused at "+dawFmtPos(daw.pos));}
+function dawSeek(sec){daw.pos=Math.max(0,Math.min(dawProjSec(),sec));
+ if(daw.playing)dawSchedule();else{dawUpdatePlayhead();dawState("Playhead "+dawFmtPos(daw.pos));}}
+function dawSeekFromEvent(e,el){const r=el.getBoundingClientRect();
+ const frac=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));dawSeek(frac*dawProjSec());}
+function dawAssignClip(buf,name){const t=daw.tracks.find(x=>x.arm)||daw.tracks[0];
+ t.clip={buffer:buf,name,start:0,duration:buf.duration};
+ $("dawPlay").disabled=false;dawRenderTracks();
+ log("DAW clip on "+t.name+": "+name+" ("+buf.duration.toFixed(2)+" s)","ok");
+ dawState("Ready · clip on "+t.name+" · press Play or Space");}
+$("dawPlay").addEventListener("click",()=>daw.playing?dawPause():dawPlay());
+$("dawStop").addEventListener("click",()=>{dawPause(false);daw.pos=0;dawUpdatePlayhead();dawState("Stopped · Bar 1");log("DAW stopped");});
+$("dawStart").addEventListener("click",()=>dawSeek(0));
+$("dawLoop").addEventListener("click",e=>{daw.loop=!daw.loop;
+ e.currentTarget.setAttribute("aria-pressed",String(daw.loop));
+ dawState("Loop "+(daw.loop?"on":"off"));log("DAW loop "+(daw.loop?"on":"off"));});
+$("dawBpm").addEventListener("change",e=>{daw.bpm=TransportMath.clampBpm(e.target.value);e.target.value=String(daw.bpm);
+ daw.pos=Math.min(daw.pos,dawProjSec());dawRenderRuler();dawRenderTracks();
+ if(daw.playing)dawSchedule();log("DAW tempo "+daw.bpm+" BPM");});
+$("dawBars").addEventListener("change",e=>{daw.bars=Number(e.target.value)||8;
+ daw.pos=Math.min(daw.pos,dawProjSec());dawRenderRuler();dawRenderTracks();
+ if(daw.playing)dawSchedule();log("DAW length "+daw.bars+" bars");});
+$("dawSeek").addEventListener("input",e=>dawSeek(TransportMath.secondsAtBar(Number(e.target.value),daw.bpm)));
+$("dawRuler").addEventListener("click",e=>dawSeekFromEvent(e,$("dawRuler")));
+window.addEventListener("keydown",e=>{if(e.code!=="Space"&&e.key!==" ")return;
+ const tag=e.target&&e.target.tagName;
+ if(tag==="INPUT"||tag==="SELECT"||tag==="TEXTAREA"||tag==="BUTTON")return;
+ e.preventDefault();daw.playing?dawPause():dawPlay();});
+dawRenderRuler();dawRenderTracks();dawUpdatePlayhead();
+
+log("FlowDAW DAW ready: transport, timeline, 4 tracks. Generate the demo tone or upload a WAV.");
 </script>
 </body>
 </html>

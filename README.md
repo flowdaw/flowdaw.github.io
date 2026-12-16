@@ -7,7 +7,7 @@
 - Python and C++ renders are NOT bit-identical (different dither RNGs and stage details); determinism holds within each implementation on one platform. Python reference allocates per sample and is not a real-time path.
 - Rules that cannot be met here, why, and stop: see CONTRACT_COMPLIANCE.md.
 ## Engine web surface
-`index.html` is the FlowDAW Engine surface: upload a WAV, run signal chain stages 0-7 (JS mirror of the engine formulas, Stage 6 Space no-op and Stage 7 Output hard ceiling labelled honestly). DAW transport/timeline/tracks/mixer/piano slices are building; do not call this a complete DAW yet, verify meter, download processed 16-bit TPDF WAV. Headless test: `node tests/test_web.mjs`. To publish: repo Settings -> Pages -> deploy from branch `main`, folder `/ (root)`; expected URL https://flowdaw.github.io/ (Pages enable is a repo-owner setting).
+`index.html` is FlowDAW: DAW transport/timeline/4 tracks live (play/pause/stop/loop, BPM, bars/beats ruler, playhead, clips with waveform, mute/solo/arm, click seek, space), plus engine signal chain stages 0-7 (Stage 6 Space no-op and Stage 7 Output hard ceiling labelled honestly). Mixer/piano not yet built; do not call this a complete DAW yet, verify meter, download processed 16-bit TPDF WAV. Headless test: `node tests/test_web.mjs`. To publish: repo Settings -> Pages -> deploy from branch `main`, folder `/ (root)`; expected URL https://flowdaw.github.io/ (Pages enable is a repo-owner setting).
 ## Build Windows
 Double-click build_windows.bat (add /nopause for automation). Or in a VS developer prompt: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` then `cmake --build build --config Release` (static CRT is set in CMakeLists.txt).
 ## Windows CI

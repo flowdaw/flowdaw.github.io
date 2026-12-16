@@ -305,9 +305,9 @@ E6 C port, E7 Windows/RT proof.
 | 029 | Hourly engine diff audit vs repo | E1 | queued |
 | 030 | RBJ computed sweep oracle | E2 | queued |
 | 031 | Maths foundations reference doc | E2 | queued |
-| 032 | Transport play/stop/loop/tempo | S1 | queued |
-| 033 | Timeline clips/zoom/snap | S2 | queued |
-| 034 | Tracks audio/MIDI, arm/mute/solo | S3 | queued |
+| 032 | Transport play/stop/loop/tempo | S1 | done web-2, oracle 50/50 |
+| 033 | Timeline clips/zoom/snap | S2 | clips/ruler/seek/snap done web-2, zoom queued |
+| 034 | Tracks audio/MIDI, arm/mute/solo | S3 | audio tracks done web-2, MIDI queued |
 | 035 | Mixer fader/pan/sends/meters | S4 | queued |
 | 036 | Piano roll | S5 | queued |
 | 037 | Step sequencer + drums | S6 | queued |
