@@ -53,7 +53,7 @@ a{color:var(--acc)}
 <p class="small" id="srcInfo">No audio loaded yet.</p>
 <div class="row" style="margin-top:10px">
 <label class="ctl">Export gain <span id="gainVal">-0.25 dB</span><input id="gain" type="range" min="-12" max="6" step="0.25" value="-0.25"></label>
-<label class="ctl">Saturation drive <span id="driveVal">1.25</span><input id="drive" type="range" min="0" max="4" step="0.05" value="1.25"></label>
+<label class="ctl">Saturation drive (0 = bypass) <span id="driveVal">1.25</span><input id="drive" type="range" min="0" max="4" step="0.05" value="1.25"></label>
 </div>
 <progress id="prog" value="0" max="1" hidden></progress>
 <div class="meters">
@@ -82,7 +82,7 @@ a{color:var(--acc)}
 <div><b>Tier 1</b> Repair high-pass 30 Hz RBJ, Q 0.7071</div>
 <div><b>Tier 2</b> LR4 crossover 120 Hz, low + high summed (does not mono-ize bass)</div>
 <div><b>Tier 3</b> EQ cut: low-pass 8 kHz RBJ before nonlinearity</div>
-<div><b>Tier 4</b> ADAA1 tanh saturation, drive above, 0.5-sample declared latency</div>
+<div><b>Tier 4</b> ADAA1 tanh saturation, drive above (0 = bypass, exact for |x|&le;1), 0.5-sample declared latency when active</div>
 <div><b>Tier 5</b> Compressor −18 dB, 4:1, knee 6 dB, 10/100 ms, sidechain HP 100 Hz</div>
 <div><b>Tier 6</b> No-op in this build (labelled, not faked)</div>
 <div><b>Tier 7</b> Smoothed export gain + hard ceiling ±1.0 — <b>not</b> a true-peak limiter; clipped samples counted</div>
@@ -125,6 +125,7 @@ class LR4{constructor(fc,sr){this.lp1=new RBJ("lowpass",fc,0.7071,sr);this.lp2=n
 function adaaAnti(v){const a=Math.abs(v);return a+Math.log1p(Math.exp(-2*a))-0.6931471805599453;}
 class ADAA{constructor(drive){this.drive=drive;this.prev=0;this.primed=false;}
  process(x){if(!Number.isFinite(x)){this.primed=false;return 0;}
+  if(!(this.drive>0)){this.primed=false;return Math.max(-1,Math.min(1,sanitize(x)));}
   let v=Math.max(-8,Math.min(8,x*this.drive));
   if(!this.primed){this.prev=v;this.primed=true;return Math.tanh(v);}
   const d=v-this.prev;
@@ -218,15 +219,20 @@ $("demo").addEventListener("click",()=>{
       d[i]=0.5*Math.sin(2*Math.PI*997*t)+0.23*Math.sin(2*Math.PI*4013*t+(c?0.4:0));}}
   setSource(buf,"demo tone 997+4013 Hz");});
 
-$("gain").addEventListener("input",e=>$("gainVal").textContent=Number(e.target.value).toFixed(2)+" dB");
-$("drive").addEventListener("input",e=>$("driveVal").textContent=Number(e.target.value).toFixed(2));
+function invalidateOutput(){if(!outChannels)return;outChannels=null;
+  $("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
+  $("playOut").disabled=true;$("download").disabled=true;
+  log("Settings changed — processed output invalidated, re-process to play/download","warn");}
+$("gain").addEventListener("input",e=>{$("gainVal").textContent=Number(e.target.value).toFixed(2)+" dB";invalidateOutput();});
+$("drive").addEventListener("input",e=>{$("driveVal").textContent=Number(e.target.value).toFixed(2)+(Number(e.target.value)===0?" (bypass)":"");invalidateOutput();});
 
 $("cancel").addEventListener("click",()=>{cancelFlag=true;log("Cancel requested","warn");});
 
 $("process").addEventListener("click",async()=>{
   if(!srcBuf)return;
   cancelFlag=false;
-  const gainLin=Math.pow(10,Number($("gain").value)/20);
+  const gainDb=Number($("gain").value);
+  const gainLin=Math.pow(10,gainDb/20);
   const drive=Number($("drive").value);
   const sr=srcBuf.sampleRate,nCh=srcBuf.numberOfChannels,n=srcBuf.length;
   const chans=[],engines=[];
@@ -247,6 +253,10 @@ $("process").addEventListener("click",async()=>{
   }catch(err){log("ERROR processing: "+err.message,"bad");}
   prog.hidden=true;$("process").disabled=false;$("cancel").disabled=true;
   if(!done)return;
+  if(Number($("gain").value)!==gainDb||Number($("drive").value)!==drive){
+    outChannels=null;$("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
+    $("playOut").disabled=true;$("download").disabled=true;
+    log("Settings changed during processing — result discarded as stale, re-process","warn");return;}
   outChannels=chans;outSr=sr;
   const st=stats(chans);
   const clipped=engines.reduce((a,e)=>a+e.clipped,0);

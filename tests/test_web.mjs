@@ -115,5 +115,52 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   check("cancel leaves download disabled", els.download.disabled === true);
 }
 
+{
+  // D1: drive=0 must be bypass, never silent export. Presence+efficacy+leak.
+  const sat = new api.ADAA(0);
+  let exact = true;
+  for (const x of [-1, -0.5, 0, 0.25, 1]) if (sat.process(x) !== x) exact = false;
+  check("D1 ADAA drive=0 bypass exact |x|<=1", exact);
+  const e = new api.Channel(48000, 0.971627, 0);
+  let peak = 0, finite = true;
+  for (let i = 0; i < 48000; i++) { const y = e.process(0.5 * Math.sin(2 * Math.PI * 997 * i / 48000)); if (!Number.isFinite(y)) finite = false; peak = Math.max(peak, Math.abs(y)); }
+  check("D1 channel drive=0 non-silent finite", finite && peak > 0.05, "peak " + peak.toFixed(3));
+  check("D1 drive slider labelled bypass at 0", /drive[^<]*0[^<]*bypass/i.test(html) || html.includes("0 = bypass"));
+}
+{
+  // D2: any slider change after process invalidates stale output.
+  await els.demo._handlers.click();
+  els.gain.value = "-0.25"; els.drive.value = "1.25";
+  await els.process._handlers.click();
+  check("D2 precondition download enabled", els.download.disabled === false);
+  els.gain.value = "-12";
+  els.gain._handlers.input({ target: els.gain });
+  check("D2 gain change disables stale download+play", els.download.disabled === true && els.playOut.disabled === true);
+  check("D2 gain change clears stale meters", els.mOut.textContent === "—" && els.mRms.textContent === "—" && els.mClip.textContent === "—", els.mOut.textContent);
+  await els.process._handlers.click();
+  check("D2 reprocess re-enables download", els.download.disabled === false);
+  els.drive.value = "0";
+  els.drive._handlers.input({ target: els.drive });
+  check("D2 drive change disables stale download+play", els.download.disabled === true && els.playOut.disabled === true);
+  await els.process._handlers.click();
+  check("D1 UI drive=0 process non-silent meter", els.download.disabled === false && !/-inf/.test(els.mOut.textContent), els.mOut.textContent);
+  els.gain.value = "-0.25"; els.drive.value = "1.25";
+}
+{
+  // D2 race: slider moved while processing -> result must not enable stale.
+  await els.demo._handlers.click();
+  els.gain.value = "-0.25"; els.drive.value = "1.25";
+  const p = els.process._handlers.click();
+  els.gain.value = "-6";
+  els.gain._handlers.input({ target: els.gain });
+  await p;
+  check("D2 mid-process slider change leaves download disabled", els.download.disabled === true && els.playOut.disabled === true);
+  els.gain.value = "-0.25";
+}
+{
+  const root = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  check("root index identical to docs/index", root === html);
+}
+
 console.log(failures ? `TOTAL FAILs=${failures}` : "TOTAL FAILs=0");
 process.exit(failures ? 1 : 0);
