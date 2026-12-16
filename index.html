@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlowDAW — Standalone DAW</title>
-<meta name="description" content="FlowDAW standalone DAW: transport, timeline, 4 tracks, signal chain stages 0-7. Mixer and piano roll not yet built.">
+<meta name="description" content="FlowDAW standalone DAW: transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load/export, signal chain stages 0-7.">
 <style>
 :root{--bg:#0b1020;--card:rgba(255,255,255,.08);--line:rgba(255,255,255,.18);--txt:#f4f7ff;--mut:#aab6d3;--acc:#57d7ff;--acc2:#b388ff;--ok:#3ddc97;--bad:#ff6b81}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--txt);background:radial-gradient(900px 500px at 15% -10%,#274b8f 0,transparent 60%),radial-gradient(800px 500px at 90% 0,#5b2a86 0,transparent 55%),var(--bg);min-height:100vh}
@@ -64,13 +64,22 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 .notyet{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
 .notyet div{border:1px dashed var(--line);border-radius:12px;padding:12px;color:var(--mut)}
 .badge{border:1px solid var(--line);border-radius:99px;padding:2px 8px;font-size:11px}
+.mixer{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px}
+.strip{border:1px solid var(--line);border-radius:12px;padding:10px;background:rgba(0,0,0,.22)}
+.strip b{display:block;margin-bottom:6px}.strip label{display:block;font-size:12px;color:var(--mut);margin-top:6px}
+.strip input[type=range]{width:100%}.strip .row{gap:5px}.strip button{padding:7px 10px;font-size:13px;min-height:38px}
+.gridwrap{overflow-x:auto;margin-top:10px}.gridrow{display:flex;gap:4px;align-items:center;margin:3px 0;min-width:640px}
+.gridrow .lab{width:52px;flex:0 0 52px;font-size:12px;color:var(--mut);text-transform:capitalize}
+.cell{flex:1;min-height:34px;padding:4px 0;border-radius:8px;font-size:11px}
+.cell.on{background:linear-gradient(90deg,#1e88c7,#7c4dff);border-color:var(--acc);color:#fff}
+.cell.beat{border-color:rgba(87,215,255,.55)}
 @media(max-width:640px){.thead{width:150px;flex-basis:150px}.ruler{margin-left:150px}#playhead{left:150px}}
 </style>
 </head>
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline and 4 tracks with real Web Audio playback. Mixer and piano roll are not built yet. Engine signal chain stages 0–7 are underneath. Everything runs locally — no file leaves your device. Version <b>web-2</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-3</b>.</p>
 
 
 <section class="card daw" aria-labelledby="dawHeading">
@@ -93,10 +102,31 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <div id="dawTracks"></div>
 <div id="playhead" aria-hidden="true"></div>
 </div></div>
-<div class="notyet">
-<div><b>Mixer</b> <span class="badge">Not yet</span><br>Track volume is in each track header for now.</div>
-<div><b>Piano roll</b> <span class="badge">Not yet</span><br>MIDI note editing is not available in this build.</div>
-</div>
+<h3>Mixer</h3>
+<p class="small">Per-track fader (dB), constant-power pan, mute and solo — synced with the track headers and applied live during playback.</p>
+<div class="mixer" id="mixer"></div>
+<h3>Piano roll</h3>
+<p class="small">Click cells to add/remove notes (C4–C5, 16 steps = 4 beats). Play sounds the notes at the transport tempo.</p>
+<div class="row"><button id="pianoPlay" type="button">▶ Play piano</button>
+<button id="pianoClear" type="button">Clear notes</button>
+<button id="pianoQuantize" type="button">Quantize to step</button>
+<span class="small" id="pianoState" aria-live="polite"></span></div>
+<div class="gridwrap"><div id="pianoGrid" role="group" aria-label="Piano roll grid"></div></div>
+<h3>Step sequencer</h3>
+<p class="small">Kick, snare, hat, clap — 16 steps, click to toggle. Play runs one bar at the transport tempo with swing.</p>
+<div class="row"><button id="seqPlay" type="button">▶ Play pattern</button>
+<button id="seqEuclid" type="button">Euclidean hats</button>
+<button id="seqClear" type="button">Clear pattern</button>
+<label class="ctl">Swing <span id="swingVal">0%</span><input id="swing" type="range" min="0" max="1" step="0.05" value="0"></label>
+<span class="small" id="seqState" aria-live="polite"></span></div>
+<div class="gridwrap"><div id="seqGrid" role="group" aria-label="Step sequencer grid"></div></div>
+<h3>Project</h3>
+<p class="small">Save/load tempo, mixer, piano notes and sequencer pattern as validated JSON (schema v2). Clip audio itself is not embedded — re-load WAV files after loading a project. Export renders track clips through mixer gain/pan/mute/solo to a 16-bit TPDF WAV.</p>
+<div class="row"><button id="projSave" type="button">Save project JSON</button>
+<label class="filebtn" for="projFile">Load project JSON</label>
+<input id="projFile" type="file" accept=".json,application/json">
+<button id="projExport" class="primary" type="button">Export mixdown WAV</button>
+<span class="small" id="projState" aria-live="polite"></span></div>
 </section>
 
 <section class="card" aria-label="Load and process">
@@ -155,6 +185,10 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <p class="small">Source: <a href="https://github.com/flowdaw/flowdaw.github.io">github.com/flowdaw/flowdaw.github.io</a></p>
 </main>
 
+<script src="flowdaw-mixer.js"></script>
+<script src="flowdaw-piano.js"></script>
+<script src="flowdaw-sequencer.js"></script>
+<script src="flowdaw-project.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -225,11 +259,11 @@ class Channel{constructor(sr,gainLin,drive){this.dc=new DCBlocker(20,sr);this.hp
   return Math.max(-1,Math.min(1,y));}}
 
 /* Seeded TPDF dither, same LCG family as C++ SeededRNG. */
-function makeRng(seed){let s=BigInt(seed);
+function makeRngSeeded(seed){let s=BigInt(seed);
   return()=>{s=(s*6364136223846793005n+1442695040888963407n)&((1n<<64n)-1n);
     return Number((s>>11n)&((1n<<53n)-1n))/9007199254740992-0.5;};}
 
-function encodeWav16(channels,sr){
+function encodeWav16Blob(channels,sr){
   const nCh=channels.length,n=channels[0].length,bytes=44+n*nCh*2;
   const buf=new ArrayBuffer(bytes),v=new DataView(buf);
   const wstr=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
@@ -237,7 +271,7 @@ function encodeWav16(channels,sr){
   v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,nCh,true);
   v.setUint32(24,sr,true);v.setUint32(28,sr*nCh*2,true);v.setUint16(32,nCh*2,true);
   v.setUint16(34,16,true);wstr(36,"data");v.setUint32(40,n*nCh*2,true);
-  const rng=makeRng(12345);let o=44;
+  const rng=makeRngSeeded(12345);let o=44;
   for(let i=0;i<n;i++)for(let c=0;c<nCh;c++){
     let x=Math.max(-1,Math.min(1,channels[c][i]));
     x+=(rng()+rng())/32768; /* TPDF, once, last */
@@ -339,7 +373,7 @@ $("playOut").addEventListener("click",()=>{
 
 $("download").addEventListener("click",()=>{
   if(!outChannels)return;
-  const blob=encodeWav16(outChannels,outSr);
+  const blob=encodeWav16Blob(outChannels,outSr);
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);a.download="flowdaw-processed.wav";
   document.body.appendChild(a);a.click();a.remove();
@@ -403,7 +437,7 @@ const TransportMath={
    return duration>0?{whenOffset,offset,duration}:null;}
 };
 const daw={bpm:120,bars:8,pos:0,playing:false,loop:false,startedAt:0,startPos:0,sources:[],raf:0,
- tracks:[1,2,3,4].map(i=>({name:"Track "+i,mute:false,solo:false,arm:i===1,gain:0.9,clip:null,gainNode:null}))};
+ tracks:[1,2,3,4].map(i=>({name:"Track "+i,mute:false,solo:false,arm:i===1,gain:0.8912509381337456,faderDb:-1,pan:0,clip:null,gainNode:null,panNode:null}))};
 function dawProjSec(){return TransportMath.projectSec(daw.bars,daw.bpm);}
 function dawAnySolo(){return daw.tracks.some(t=>t.solo);}
 function dawHasClip(){return daw.tracks.some(t=>t.clip);}
@@ -433,13 +467,13 @@ function dawRenderTracks(){const host=$("dawTracks");if(!host||!host.appendChild
    const b=document.createElement("button");b.type="button";b.textContent=label;
    b.setAttribute("aria-label",word+" "+t.name);b.setAttribute("aria-pressed",String(!!t[key]));
    b.addEventListener("click",()=>{if(key==="arm")daw.tracks.forEach(x=>x.arm=false);
-     t[key]=key==="arm"?true:!t[key];dawApplyGains();dawRenderTracks();
+     t[key]=key==="arm"?true:!t[key];dawApplyGains();dawRenderTracks();renderMixer();
      log(t.name+" "+word.toLowerCase()+" "+(t[key]?"on":"off"));});
    btns.appendChild(b);});
   head.appendChild(btns);
   const vol=document.createElement("input");vol.type="range";vol.min="0";vol.max="1.25";vol.step="0.01";vol.value=String(t.gain);
   vol.setAttribute("aria-label",t.name+" volume");
-  vol.addEventListener("input",()=>{t.gain=Number(vol.value);dawApplyGains();});
+  vol.addEventListener("input",()=>{t.gain=Number(vol.value);t.faderDb=Math.max(-60,Math.min(12,FlowDAWMixer.gainToDb(t.gain)));dawApplyGains();renderMixer();});
   head.appendChild(vol);
   const lane=document.createElement("div");lane.className="lane";
   lane.setAttribute("aria-label",t.name+" lane, click to seek");
@@ -470,7 +504,8 @@ function dawUpdatePlayhead(){const proj=dawProjSec(),frac=proj?Math.max(0,Math.m
  const seek=$("dawSeek");if(seek){seek.max=String(daw.bars);seek.value=String(frac*daw.bars);}}
 function dawState(msg){const el=$("dawState");if(el)el.textContent=msg;}
 function dawApplyGains(){const anySolo=dawAnySolo();
- daw.tracks.forEach(t=>{if(t.gainNode)t.gainNode.gain.value=TransportMath.trackAudible(t,anySolo)?t.gain:0;});}
+ daw.tracks.forEach(t=>{if(t.gainNode)t.gainNode.gain.value=TransportMath.trackAudible(t,anySolo)?t.gain:0;
+   if(t.panNode)t.panNode.pan.value=t.pan||0;});}
 function dawStopSources(){daw.sources.forEach(s=>{try{s.onended=null;s.stop();}catch(e){}});daw.sources=[];}
 function dawSchedule(){const c=ctx();dawStopSources();
  const proj=dawProjSec(),anySolo=dawAnySolo(),t0=c.currentTime+0.06;
@@ -478,7 +513,10 @@ function dawSchedule(){const c=ctx();dawStopSources();
  daw.tracks.forEach(t=>{const sch=TransportMath.clipSchedule(t.clip,daw.pos,proj);if(!sch)return;
   const src=c.createBufferSource();src.buffer=t.clip.buffer;
   const g=c.createGain();g.gain.value=TransportMath.trackAudible(t,anySolo)?t.gain:0;
-  src.connect(g);g.connect(c.destination);t.gainNode=g;
+  src.connect(g);t.gainNode=g;
+  if(c.createStereoPanner){const pn=c.createStereoPanner();pn.pan.value=t.pan||0;
+    g.connect(pn);pn.connect(c.destination);t.panNode=pn;}
+  else g.connect(c.destination);
   src.start(t0+sch.whenOffset,sch.offset,sch.duration);daw.sources.push(src);});
  daw.playing=true;$("dawPlay").textContent="⏸ Pause";
  $("dawPlay").setAttribute("aria-pressed","true");$("dawPlay").setAttribute("aria-label","Pause DAW timeline");
@@ -524,7 +562,192 @@ window.addEventListener("keydown",e=>{if(e.code!=="Space"&&e.key!==" ")return;
  e.preventDefault();daw.playing?dawPause():dawPlay();});
 dawRenderRuler();dawRenderTracks();dawUpdatePlayhead();
 
-log("FlowDAW DAW ready: transport, timeline, 4 tracks. Generate the demo tone or upload a WAV.");
+
+/* ===== Mixer / piano / sequencer / project (module wiring) ===== */
+const mixerChannels=daw.tracks.map((t,i)=>new FlowDAWMixer.Channel("track"+(i+1),{faderDb:t.faderDb,pan:t.pan,mute:t.mute,solo:t.solo}));
+function syncMixerChannel(i){const t=daw.tracks[i],ch=mixerChannels[i];
+ ch.setFaderDb(t.faderDb);ch.setPan(t.pan);ch.setMute(t.mute);ch.setSolo(t.solo);
+ t.gain=FlowDAWMixer.dbToGain(ch.faderDb);}
+function renderMixer(){const host=$("mixer");if(!host||!host.appendChild)return;host.innerHTML="";
+ daw.tracks.forEach((t,i)=>{syncMixerChannel(i);
+  const strip=document.createElement("div");strip.className="strip";
+  const title=document.createElement("b");title.textContent=t.name;strip.appendChild(title);
+  const readout=document.createElement("span");readout.className="small";
+  readout.textContent=t.faderDb.toFixed(1)+" dB · pan "+(t.pan===0?"C":(t.pan<0?"L"+Math.round(-t.pan*100):"R"+Math.round(t.pan*100)));
+  const faderLab=document.createElement("label");faderLab.textContent="Fader (dB)";
+  const fader=document.createElement("input");fader.type="range";fader.min="-60";fader.max="12";fader.step="0.5";
+  fader.value=String(t.faderDb);fader.setAttribute("aria-label",t.name+" fader dB");
+  fader.addEventListener("input",()=>{t.faderDb=Number(fader.value);syncMixerChannel(i);dawApplyGains();renderMixer();});
+  faderLab.appendChild(fader);strip.appendChild(faderLab);
+  const panLab=document.createElement("label");panLab.textContent="Pan";
+  const pan=document.createElement("input");pan.type="range";pan.min="-1";pan.max="1";pan.step="0.05";
+  pan.value=String(t.pan);pan.setAttribute("aria-label",t.name+" pan");
+  pan.addEventListener("input",()=>{t.pan=Number(pan.value);syncMixerChannel(i);dawApplyGains();renderMixer();});
+  panLab.appendChild(pan);strip.appendChild(panLab);
+  const btns=document.createElement("div");btns.className="row";
+  [["mute","M","Mute"],["solo","S","Solo"]].forEach(([key,label,word])=>{
+   const b=document.createElement("button");b.type="button";b.textContent=label;
+   b.setAttribute("aria-label",word+" "+t.name+" mixer");b.setAttribute("aria-pressed",String(!!t[key]));
+   b.addEventListener("click",()=>{t[key]=!t[key];syncMixerChannel(i);dawApplyGains();dawRenderTracks();renderMixer();
+     log(t.name+" "+word.toLowerCase()+" "+(t[key]?"on":"off")+" (mixer)");});
+   btns.appendChild(b);});
+  strip.appendChild(btns);strip.appendChild(readout);host.appendChild(strip);});}
+
+const roll=new FlowDAWPiano.PianoRoll();
+[[60,0],[64,1],[67,2],[72,3]].forEach(([pitch,start])=>roll.add({pitch,startBeats:start,lengthBeats:0.9,velocity:100}));
+const PIANO_TOP=72,PIANO_BOTTOM=60,PIANO_STEPS=16;
+function pianoNoteAt(pitch,step){return roll.list().find(n=>n.pitch===pitch&&Math.abs(n.startBeats-step*0.25)<1e-9)||null;}
+function renderPiano(){const host=$("pianoGrid");if(!host||!host.appendChild)return;host.innerHTML="";
+ for(let pitch=PIANO_TOP;pitch>=PIANO_BOTTOM;pitch--){
+  const row=document.createElement("div");row.className="gridrow";
+  const lab=document.createElement("span");lab.className="lab";lab.textContent=FlowDAWPiano.noteName(pitch);row.appendChild(lab);
+  for(let step=0;step<PIANO_STEPS;step++){
+   const on=!!pianoNoteAt(pitch,step);
+   const cell=document.createElement("button");cell.type="button";
+   cell.className="cell"+(on?" on":"")+(step%4===0?" beat":"");cell.textContent=on?"●":"·";
+   cell.setAttribute("aria-label",FlowDAWPiano.noteName(pitch)+" step "+(step+1));
+   cell.setAttribute("aria-pressed",String(on));
+   cell.addEventListener("click",()=>{const ex=pianoNoteAt(pitch,step);
+     if(ex)roll.delete(ex.id);else roll.add({pitch,startBeats:step*0.25,lengthBeats:0.25,velocity:100});
+     renderPiano();});
+   row.appendChild(cell);}
+  host.appendChild(row);}
+ const st=$("pianoState");if(st)st.textContent=roll.list().length+" notes";}
+function playPiano(){const notes=roll.list();
+ if(!notes.length){log("Piano: no notes to play","warn");return;}
+ const c=ctx();c.resume();
+ if(!c.createOscillator){log("Piano: Web Audio oscillator unavailable","bad");return;}
+ const spb=TransportMath.secPerBeat(daw.bpm),t0=c.currentTime+0.06;
+ notes.forEach(n=>{const o=c.createOscillator();o.type="triangle";o.frequency.value=FlowDAWPiano.midiFreq(n.pitch);
+  const g=c.createGain();const start=t0+n.startBeats*spb,dur=Math.max(0.08,n.lengthBeats*spb);
+  g.gain.setValueAtTime(0.0001,start);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002,0.35*FlowDAWPiano.velocityGain(n.velocity)),start+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
+  o.connect(g);g.connect(c.destination);o.start(start);o.stop(start+dur+0.05);});
+ log("Piano playing "+notes.length+" notes at "+daw.bpm+" BPM","ok");}
+$("pianoPlay").addEventListener("click",playPiano);
+$("pianoClear").addEventListener("click",()=>{roll.clear();renderPiano();log("Piano notes cleared");});
+$("pianoQuantize").addEventListener("click",()=>{roll.quantize(0.25);renderPiano();log("Piano quantized to 16th steps");});
+
+const seqPattern=new FlowDAWSequencer.DrumPattern();
+[0,4,8,12].forEach(i=>seqPattern.setStep("kick",i,{on:true}));
+[4,12].forEach(i=>seqPattern.setStep("snare",i,{on:true}));
+[0,2,4,6,8,10,12,14].forEach(i=>seqPattern.setStep("hat",i,{on:true,velocity:0.55}));
+let seqSwing=0;
+function renderSequencer(){const host=$("seqGrid");if(!host||!host.appendChild)return;host.innerHTML="";
+ FlowDAWSequencer.LANES.forEach(lane=>{
+  const row=document.createElement("div");row.className="gridrow";
+  const lab=document.createElement("span");lab.className="lab";lab.textContent=lane;row.appendChild(lab);
+  seqPattern.steps(lane).forEach((s,step)=>{
+   const cell=document.createElement("button");cell.type="button";
+   cell.className="cell"+(s.on?" on":"")+(step%4===0?" beat":"");cell.textContent=s.on?"●":"·";
+   cell.setAttribute("aria-label",lane+" step "+(step+1));
+   cell.setAttribute("aria-pressed",String(!!s.on));
+   cell.addEventListener("click",()=>{seqPattern.toggle(lane,step);renderSequencer();});
+   row.appendChild(cell);});
+  host.appendChild(row);});
+ const st=$("seqState");if(st){let n=0;FlowDAWSequencer.LANES.forEach(l=>seqPattern.steps(l).forEach(s=>{if(s.on)n++;}));
+  st.textContent=n+" active steps";}}
+function drumHit(c,lane,when,vel){const g=c.createGain();g.connect(c.destination);
+ if(lane==="kick"){const o=c.createOscillator();o.type="sine";
+   o.frequency.setValueAtTime(150,when);o.frequency.exponentialRampToValueAtTime(50,when+0.12);
+   g.gain.setValueAtTime(0.9*vel,when);g.gain.exponentialRampToValueAtTime(0.0001,when+0.25);
+   o.connect(g);o.start(when);o.stop(when+0.3);return;}
+ const dur=lane==="hat"?0.05:0.18;
+ const buf=c.createBuffer(1,Math.max(1,Math.floor(c.sampleRate*dur)),c.sampleRate);
+ const d=buf.getChannelData(0);let seed=22222;
+ for(let i=0;i<d.length;i++){seed=(seed*1103515245+12345)&0x7fffffff;d[i]=(seed/0x40000000-1)*(1-i/d.length);}
+ const src=c.createBufferSource();src.buffer=buf;
+ let node=src;
+ if(c.createBiquadFilter){const f=c.createBiquadFilter();
+   f.type=lane==="hat"?"highpass":"bandpass";f.frequency.value=lane==="hat"?7000:1800;
+   src.connect(f);node=f;}
+ g.gain.setValueAtTime((lane==="hat"?0.35:0.6)*vel,when);
+ g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
+ node.connect(g);src.start(when);}
+function playSequencer(){const events=FlowDAWSequencer.schedule(seqPattern,{bpm:daw.bpm,swing:seqSwing});
+ if(!events.length){log("Sequencer: pattern is empty","warn");return;}
+ const c=ctx();c.resume();
+ if(!c.createOscillator){log("Sequencer: Web Audio oscillator unavailable","bad");return;}
+ const t0=c.currentTime+0.06;
+ events.forEach(ev=>drumHit(c,ev.lane,t0+ev.time,ev.velocity));
+ log("Sequencer playing "+events.length+" hits at "+daw.bpm+" BPM, swing "+Math.round(seqSwing*100)+"%","ok");}
+$("seqPlay").addEventListener("click",playSequencer);
+$("seqClear").addEventListener("click",()=>{seqPattern.clear();renderSequencer();log("Sequencer pattern cleared");});
+$("seqEuclid").addEventListener("click",()=>{seqPattern.applyEuclidean("hat",5);renderSequencer();
+ log("Sequencer hat = Euclidean 5/16");});
+$("swing").addEventListener("input",e=>{seqSwing=Number(e.target.value)||0;
+ $("swingVal").textContent=Math.round(seqSwing*100)+"%";});
+
+function laneMask(lane){let m=0;seqPattern.steps(lane).forEach((s,i)=>{if(s.on)m|=1<<i;});return m;}
+function buildProject(){const spb=daw.bpm/60;
+ return{version:2,name:"FlowDAW Project",tempo:daw.bpm,sampleRate:48000,
+  tracks:daw.tracks.map((t,i)=>({name:t.name,
+   gain:Math.min(8,FlowDAWMixer.dbToGain(t.faderDb)),pan:t.pan,mute:t.mute,solo:t.solo,
+   type:"audio",volume:1,
+   clips:t.clip?[{name:t.clip.name,start:t.clip.start*spb,duration:t.clip.duration*spb,notes:[]}]:[],
+   plugins:i===0?[{name:"flowdaw-sequencer",enabled:true,params:{
+     kick:laneMask("kick"),snare:laneMask("snare"),hat:laneMask("hat"),clap:laneMask("clap"),swing:seqSwing}}]:[],
+   enabled:true})),
+  pattern:{name:"Pattern 1",lengthSteps:16,
+   steps:seqPattern.steps("kick").map(s=>s.on?1:0),
+   notes:roll.list().map(n=>({pitch:n.pitch,start:n.startBeats,duration:n.lengthBeats,velocity:n.velocity/127}))}};}
+function downloadBlob(blob,name){const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);a.download=name;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+$("projSave").addEventListener("click",()=>{
+ try{const text=FlowDAWProject.serializeProject(buildProject());
+  downloadBlob(new Blob([text],{type:"application/json"}),"flowdaw-project.json");
+  $("projState").textContent="Saved "+text.length+" bytes";
+  log("Project saved: flowdaw-project.json ("+text.length+" bytes, schema v2)","ok");}
+ catch(err){log("ERROR saving project: "+err.message,"bad");}});
+$("projFile").addEventListener("change",async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{const text=await f.text();
+  const p=FlowDAWProject.deserializeProject(text);
+  daw.bpm=TransportMath.clampBpm(p.tempo);$("dawBpm").value=String(daw.bpm);
+  p.tracks.slice(0,4).forEach((pt,i)=>{const t=daw.tracks[i];t.name=pt.name;
+   t.faderDb=Math.max(-60,Math.min(12,FlowDAWMixer.gainToDb(pt.gain)));
+   t.pan=pt.pan;t.mute=pt.mute;t.solo=pt.solo;syncMixerChannel(i);});
+  roll.clear();
+  p.pattern.notes.forEach(n=>roll.add({pitch:n.pitch,startBeats:n.start,lengthBeats:n.duration,
+   velocity:Math.round(n.velocity*127)}));
+  seqPattern.clear();
+  const plug=p.tracks.length&&p.tracks[0].plugins.find(x=>x.name==="flowdaw-sequencer");
+  if(plug){FlowDAWSequencer.LANES.forEach(lane=>{const m=plug.params[lane]||0;
+    for(let i=0;i<16;i++)if(m&(1<<i))seqPattern.setStep(lane,i,{on:true});});
+   seqSwing=Math.max(0,Math.min(1,plug.params.swing||0));
+   $("swing").value=String(seqSwing);$("swingVal").textContent=Math.round(seqSwing*100)+"%";}
+  else p.pattern.steps.forEach((v,i)=>{if(v&&i<16)seqPattern.setStep("kick",i,{on:true});});
+  dawRenderRuler();dawRenderTracks();renderMixer();renderPiano();renderSequencer();dawApplyGains();
+  $("projState").textContent="Loaded "+p.name+" · "+p.tempo+" BPM";
+  log("Project loaded: "+p.name+" ("+p.tracks.length+" tracks, "+p.pattern.notes.length+
+      " piano notes). Clip audio is not embedded — re-load WAV files.","ok");}
+ catch(err){log("ERROR loading project: "+err.message,"bad");}
+ e.target.value="";});
+$("projExport").addEventListener("click",()=>{
+ if(!dawHasClip()){log("Export: add a clip to a track first","warn");return;}
+ try{const sr=48000,frames=Math.floor(dawProjSec()*sr);
+  const audio=daw.tracks.map(t=>{
+   if(!t.clip)return null;
+   const off=Math.floor(t.clip.start*sr),nCh=Math.min(2,t.clip.buffer.numberOfChannels);
+   const chans=[];
+   for(let c=0;c<nCh;c++){const out=new Float32Array(frames);
+     const src=t.clip.buffer.getChannelData(c);
+     const n=Math.min(src.length,frames-off);
+     if(n>0)out.set(src.subarray(0,n),off);
+     chans.push(out);}
+   return chans;});
+  const wav=FlowDAWProject.exportMixdownWav(buildProject(),audio);
+  downloadBlob(new Blob([wav],{type:"audio/wav"}),"flowdaw-mixdown.wav");
+  $("projState").textContent="Exported "+wav.length+" bytes";
+  log("Mixdown exported: flowdaw-mixdown.wav ("+wav.length+" bytes, 16-bit TPDF, "+
+      daw.bars+" bars at "+daw.bpm+" BPM)","ok");}
+ catch(err){log("ERROR exporting mixdown: "+err.message,"bad");}});
+renderMixer();renderPiano();renderSequencer();
+
+log("FlowDAW DAW ready: transport, timeline, 4 tracks, mixer, piano roll, sequencer, project save/load/export. Generate the demo tone or upload a WAV.");
 </script>
 </body>
 </html>

@@ -1,0 +1,60 @@
+# EVIDENCE — FlowDAW
+
+Format per Manager order 2026-12-17 00:18 CET: no claim without a measured
+anchor. Committed ≠ deployed ≠ wired; each needs its own anchor.
+
+## 2026-12-17 00:23–00:35 CET — Mixer/piano/sequencer/project wired into index
+
+Claim: the four DAW modules committed in `37c7b53` are now wired into the
+live page with real controls, and the web suite passes.
+
+### Before (measured)
+- Live `https://flowdaw.github.io/` 200, 36,483 bytes, version web-2,
+  zero `<script src>` tags; mixer/piano labelled "Not yet".
+- Live module URLs (`/flowdaw-mixer.js` etc.) 404, 9,379 bytes.
+- `node tests/test_web.mjs`: 47 PASS, TOTAL FAILs=0, exit 0, **48.06 s**
+  (audit timeout cause: suite duration under VM load, not a hang;
+  each full process click ≈5.5 s, 480k-sample loop ≈13.5 s).
+
+### Change (diff confined to claimed files)
+- `index.html` + `docs/index.html` (identical): script tags for the four
+  modules; mixer strips (fader dB/pan/mute/solo synced to tracks, pan
+  applied via StereoPanner in playback); piano roll grid 13×16 toggle
+  notes + play/clear/quantize; sequencer grid 4×16 toggle + play with
+  swing/euclidean/clear; project save JSON / load JSON / export mixdown
+  WAV. Version web-3. Backup:
+  `~/workspace/goals/flowdaw-isolated-project-windows-proof/hidden_files/backups/20261217-0023-integrate/`
+- Bug found by oracle during wiring: `flowdaw-project.js` is not
+  IIFE-wrapped; the inline `encodeWav16`/`makeRng` overwrote its globals,
+  so export returned a Blob (`wav.length` undefined, FAIL recorded).
+  Inline versions renamed `encodeWav16Blob`/`makeRngSeeded`; re-run GREEN.
+- `tests/test_web.mjs`: loads module scripts into the stub, 25 new wiring
+  checks; long loops reduced (480k→96k, 48k→12k) with intent unchanged.
+- Modules also copied to `docs/` so Pages serves them whether the source
+  is repo root or `/docs`.
+
+### Anchors (local, 2026-12-17 ~00:32 CET)
+- `index.html` 52,112 bytes, sha256
+  `5838729b78830417d0cc6a7f9581d25a3c9c296386760cb6762295632328b02e`,
+  `cmp index.html docs/index.html` IDENTICAL.
+- `tests/test_web.mjs` 19,062 bytes, sha256
+  `ad1bfb924b872efa727964e62fd3e405f6c8aa274668b72f7e35e9e998680662`.
+- Modules: mixer 17,358 B `32d1c94e…`, piano 22,111 B `119cb4a7…`,
+  sequencer 13,751 B `5f08bf17…`, project 22,011 B `62e5dcc5…`.
+- `timeout 90 node tests/test_web.mjs` exit 0, **72 PASS, TOTAL FAILs=0,
+  33.6 s** (was 47 PASS / 48.1 s).
+- Module suites exit 0: mixer 83/83, piano 107/107, sequencer 73/73,
+  project TOTAL FAILs=0/79.
+- Zero other-project references: `grep -ci` = 0 in index, docs copy,
+  all modules, test file.
+- Reproduce: `cd repo && timeout 90 node tests/test_web.mjs`
+
+### Honest reds
+- Clip audio is not embedded in project JSON (labelled in UI); re-load
+  WAV after project load. Export assumes 48 kHz clips.
+- Piano/sequencer playback is one-shot (one bar / notes once), not yet
+  locked to the transport loop. Stage 6 Space remains a labelled no-op;
+  Stage 7 is a hard ceiling, not a true-peak limiter.
+- Live read-back + browser function check recorded in the follow-up
+  entry after push; until then "live" is UNVERIFIED.
+- Music/email/Drive untouched: yes.

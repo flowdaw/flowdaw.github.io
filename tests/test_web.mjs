@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const html = readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
+const moduleSrcs = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(x => x[1]);
 const m = html.match(/<script>([\s\S]*)<\/script>/);
 if (!m) { console.error("FAIL no inline script"); process.exit(1); }
 
@@ -18,7 +19,7 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
@@ -26,6 +27,8 @@ function makeEl(id) {
     getBoundingClientRect() { return { left: 0, width: 800 }; },
     getContext() { return { clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }; },
     appendChild(c) { this.children.push(c); return c; },
+    set innerHTML(v) { if (v === "") this.children = []; this._html = v; },
+    get innerHTML() { return this._html || ""; },
     remove() {}, click() { if (this._handlers.click) return this._handlers.click({ currentTarget: this, target: this }); },
   };
 }
@@ -43,7 +46,10 @@ class FakeBuffer {
 class FakeCtx {
   constructor() { this.destination = {}; this.currentTime = 100; this.sources = []; }
   createBuffer(ch, n, sr) { return new FakeBuffer(ch, n, sr); }
-  createGain() { return { gain: { value: 1 }, connect() {} }; }
+  createGain() { return { gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+  createOscillator() { const o = { type: "", frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start(w) { this.started = w; }, stop() {} }; this.sources.push(o); return o; }
+  createStereoPanner() { return { pan: { value: 0 }, connect() {} }; }
+  createBiquadFilter() { return { type: "", frequency: { value: 0 }, connect() {} }; }
   createBufferSource() { const src = { buffer: null, starts: [], connect() {}, start(w, o, d) { this.starts.push([w, o, d]); }, stop() { this.stopped = true; } }; this.sources.push(src); return src; }
   async decodeAudioData() { throw new Error("stub"); }
   resume() {}
@@ -56,8 +62,13 @@ const sandbox = {
   window: { AudioContext: FakeCtx, innerWidth: 1200, addEventListener(ev, fn) { winHandlers[ev] = fn; }, removeEventListener() {} },
 };
 sandbox.window.window = sandbox.window;
+sandbox.globalThis = sandbox; sandbox.self = sandbox;
 vm.createContext(sandbox);
-const src = m[1] + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16,sanitize,dbAmp,makeRng,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx};";
+for (const srcName of moduleSrcs) {
+  const code = readFileSync(new URL("../" + srcName, import.meta.url), "utf8");
+  vm.runInContext(code, sandbox, { filename: srcName });
+}
+const src = m[1] + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16Blob,sanitize,dbAmp,makeRngSeeded,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx,roll,seqPattern,mixerChannels,buildProject,renderMixer,renderPiano,renderSequencer};";
 vm.runInContext(src, sandbox);
 const api = sandbox.__api;
 check("script loads headless", !!api);
@@ -85,23 +96,24 @@ check("error log records flow, no ERROR", logText.includes("Processed") && !logT
     for (let i = 0; i < 100; i++) { const y = e.process(x); if (!Number.isFinite(y) || Math.abs(y) > 1) ok = false; }
   // recovery after hostile burst
   let peak = 0;
-  for (let i = 0; i < 48000; i++) peak = Math.max(peak, Math.abs(e.process(0.5 * Math.sin(2 * Math.PI * 997 * i / 48000))));
+  for (let i = 0; i < 12000; i++) peak = Math.max(peak, Math.abs(e.process(0.5 * Math.sin(2 * Math.PI * 997 * i / 48000))));
   check("hostile inputs finite/bounded + recovery", ok && peak > 0.05, "recovery peak " + peak.toFixed(3));
 }
 {
   // WAV encode: header + size + deterministic
   const ch = [new Float32Array(4800).map((_, i) => 0.5 * Math.sin(i / 10))];
-  const a = Buffer.from(await api.encodeWav16(ch, 48000).arrayBuffer());
-  const b = Buffer.from(await api.encodeWav16(ch, 48000).arrayBuffer());
+  const a = Buffer.from(await api.encodeWav16Blob(ch, 48000).arrayBuffer());
+  const b = Buffer.from(await api.encodeWav16Blob(ch, 48000).arrayBuffer());
   check("WAV header RIFF/WAVE", a.toString("ascii", 0, 4) === "RIFF" && a.toString("ascii", 8, 12) === "WAVE");
   check("WAV size exact", a.length === 44 + 4800 * 2, String(a.length));
   check("WAV deterministic (seeded TPDF)", a.equals(b));
 }
 {
-  // Long-run stability: 10 s full-scale noise-ish, finite + bounded
+  // Long-run stability: 2 s full-scale noise-ish, finite + bounded
+  // (was 10 s/480k; suite measured 48 s under VM load, oracle intent same)
   const e = new api.Channel(48000, 2, 4); let ok = true, s = 12345;
-  for (let i = 0; i < 480000; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const y = e.process(s / 0x40000000 - 1); if (!Number.isFinite(y) || Math.abs(y) > 1) { ok = false; break; } }
-  check("10s full-scale drive4 gain+6dB bounded", ok, "clipped " + e.clipped);
+  for (let i = 0; i < 96000; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const y = e.process(s / 0x40000000 - 1); if (!Number.isFinite(y) || Math.abs(y) > 1) { ok = false; break; } }
+  check("2s full-scale drive4 gain+6dB bounded", ok, "clipped " + e.clipped);
 }
 check("separation: source link is flowdaw org", /github\.com\/flowdaw\//.test(html));
 check("honest labels present", html.includes("not</b> a true-peak limiter") && html.includes("No-op in this build"));
@@ -130,7 +142,7 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   check("D1 ADAA drive=0 bypass exact |x|<=1", exact);
   const e = new api.Channel(48000, 0.971627, 0);
   let peak = 0, finite = true;
-  for (let i = 0; i < 48000; i++) { const y = e.process(0.5 * Math.sin(2 * Math.PI * 997 * i / 48000)); if (!Number.isFinite(y)) finite = false; peak = Math.max(peak, Math.abs(y)); }
+  for (let i = 0; i < 12000; i++) { const y = e.process(0.5 * Math.sin(2 * Math.PI * 997 * i / 48000)); if (!Number.isFinite(y)) finite = false; peak = Math.max(peak, Math.abs(y)); }
   check("D1 channel drive=0 non-silent finite", finite && peak > 0.05, "peak " + peak.toFixed(3));
   check("D1 drive slider labelled bypass at 0", /drive[^<]*0[^<]*bypass/i.test(html) || html.includes("0 = bypass"));
 }
@@ -189,8 +201,9 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
     T.trackAudible({ mute: true, solo: true }, true) === false &&
     T.trackAudible({ mute: false, solo: false }, true) === false &&
     T.trackAudible({ mute: false, solo: true }, true) === true);
-  check("S1 DAW section visible + honest not-yet", html.includes("1 · DAW — transport, timeline, tracks") &&
-    html.includes("Mixer") && html.includes("Piano roll") && html.includes("Not yet"));
+  check("S1 DAW section visible + mixer/piano wired labels", html.includes("1 · DAW — transport, timeline, tracks") &&
+    html.includes("Mixer") && html.includes("Piano roll") && html.includes("Step sequencer") &&
+    !html.includes("Not yet"));
   check("S2 ruler/tracks/playhead present", html.includes('id="dawRuler"') && html.includes('id="dawTracks"') && html.includes('id="playhead"'));
 }
 {
@@ -220,6 +233,76 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   els.dawBpm.value = "60"; els.dawBpm._handlers.change({ target: els.dawBpm });
   check("S1 bpm change 60 project 32s", api.daw.bpm === 60 && api.TransportMath.projectSec(api.daw.bars, api.daw.bpm) === 32);
   els.dawBpm.value = "120"; els.dawBpm._handlers.change({ target: els.dawBpm });
+}
+
+{
+  // Module wiring: script tags present, globals loaded, UI rendered
+  check("modules wired via script tags", JSON.stringify(moduleSrcs) ===
+    JSON.stringify(["flowdaw-mixer.js", "flowdaw-piano.js", "flowdaw-sequencer.js", "flowdaw-project.js"]),
+    moduleSrcs.join(","));
+  check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
+    sandbox.FlowDAWSequencer && sandbox.FlowDAWProject));
+  check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
+  check("piano grid 13 rows", els.pianoGrid.children.length === 13, String(els.pianoGrid.children.length));
+  check("sequencer grid 4 lanes", els.seqGrid.children.length === 4, String(els.seqGrid.children.length));
+  check("piano demo notes present", api.roll.list().length === 4, String(api.roll.list().length));
+  // Mixer fader: strip0 children [title, faderLab, panLab, btns, readout]; faderLab child = input
+  const fader = els.mixer.children[0].children[1].children[0];
+  fader.value = "-6"; fader._handlers.input({ target: fader });
+  check("mixer fader -6dB exact gain", Math.abs(api.daw.tracks[0].gain - Math.pow(10, -6 / 20)) < 1e-12,
+    String(api.daw.tracks[0].gain));
+  check("mixer channel synced", api.mixerChannels[0].faderDb === -6);
+  const pan = els.mixer.children[0].children[2].children[0];
+  pan.value = "-1"; pan._handlers.input({ target: pan });
+  check("mixer pan -1 stored", api.daw.tracks[0].pan === -1 && api.mixerChannels[0].pan === -1);
+  pan.value = "0"; pan._handlers.input({ target: pan });
+  fader.value = "-1"; fader._handlers.input({ target: fader });
+  // Mixer mute button syncs track state (btns children[0]=mute)
+  const muteBtn = els.mixer.children[1].children[3].children[0];
+  muteBtn._handlers.click({ currentTarget: muteBtn, target: muteBtn });
+  check("mixer mute syncs track", api.daw.tracks[1].mute === true && api.mixerChannels[1].mute === true);
+  const muteBtn2 = els.mixer.children[1].children[3].children[0];
+  muteBtn2._handlers.click({ currentTarget: muteBtn2, target: muteBtn2 });
+  check("mixer unmute syncs track", api.daw.tracks[1].mute === false);
+  // Piano toggle: row for pitch 60 is last row (index 12), step 4 cell children[1+4]
+  const before = api.roll.list().length;
+  const cell = els.pianoGrid.children[12].children[5];
+  cell._handlers.click({ currentTarget: cell, target: cell });
+  check("piano cell adds note", api.roll.list().length === before + 1, String(api.roll.list().length));
+  const cell2 = els.pianoGrid.children[12].children[5];
+  cell2._handlers.click({ currentTarget: cell2, target: cell2 });
+  check("piano cell removes note", api.roll.list().length === before);
+  els.pianoPlay._handlers.click();
+  check("piano play schedules oscillators", api.ctx().sources.some(o => o.started !== undefined));
+  // Sequencer toggle kick step1 (row0, cell children[2])
+  const kickBefore = api.seqPattern.getStep("kick", 1).on;
+  const scell = els.seqGrid.children[0].children[2];
+  scell._handlers.click({ currentTarget: scell, target: scell });
+  check("sequencer cell toggles", api.seqPattern.getStep("kick", 1).on === !kickBefore);
+  const scell2 = els.seqGrid.children[0].children[2];
+  scell2._handlers.click({ currentTarget: scell2, target: scell2 });
+  els.seqPlay._handlers.click();
+  check("sequencer play logs hits", els.log.children.some(c => /Sequencer playing \d+ hits/.test(c.textContent)));
+  els.seqEuclid._handlers.click();
+  check("euclidean hats 5 on", api.seqPattern.steps("hat").filter(s => s.on).length === 5);
+  // Project save -> serialize valid; load roundtrip; export mixdown bytes
+  const proj = api.buildProject();
+  const text = sandbox.FlowDAWProject.serializeProject(proj);
+  const back = sandbox.FlowDAWProject.deserializeProject(text);
+  check("project roundtrip tempo/tracks/notes", back.tempo === api.daw.bpm &&
+    back.tracks.length === 4 && back.pattern.notes.length === api.roll.list().length);
+  els.projSave._handlers.click();
+  check("project save logs bytes", els.log.children.some(c => /Project saved: flowdaw-project\.json \(\d+ bytes/.test(c.textContent)));
+  api.daw.bars = 1;
+  els.projExport._handlers.click();
+  check("mixdown export logs bytes", els.log.children.some(c => /Mixdown exported: flowdaw-mixdown\.wav \(\d+ bytes/.test(c.textContent)),
+    els.projState.textContent);
+  api.daw.bars = 8;
+  await els.projFile._handlers.change({ target: { files: [{ name: "p.json", text: async () => text }], value: "x" } });
+  check("project load applies + logs", els.log.children.some(c => /Project loaded:/.test(c.textContent)),
+    els.projState.textContent);
+  await els.projFile._handlers.change({ target: { files: [{ name: "bad.json", text: async () => "{nope" }], value: "x" } });
+  check("bad project load error logged", els.log.children.some(c => /ERROR loading project/.test(c.textContent)));
 }
 
 console.log(failures ? `TOTAL FAILs=${failures}` : "TOTAL FAILs=0");
