@@ -135,3 +135,29 @@ have no counterpart there.
   freezes on long files and must stay labelled as such.
 - Worker progress is phase-only by design; any percent shown for a
   whole-buffer Apply would be fake and must not be added.
+
+## Update 2026-12-17 web-13: all Apply handlers migrated
+
+Every Apply handler now routes through `runJob` in index.html:
+FINISH, spectral, codec notch, reverb, grab EQ (pure
+`FlowDAWGrabEq.applyBands(chans,sr,bands)`, bit-identical to the
+instance process), repair / track FX / waveform edit (per-channel
+jobs under one apply lock), Density, Learn profile + EQ, Width
+micro-detune + shimmer L/R, Vocal, sub/air compensation, Sidechain
+Dynamic EQ, plus Layers separate and Learn-reference profile.
+`applyJobConfig`: 17 modules / 21 jobs (added grab-eq, subcomp,
+sidechain-eq files; grab, widthShimmer, learnProfile, subComp,
+airComp, sidechain jobs). Fallback map in the page covers every
+migrated job with the identical sync call, labelled main-thread.
+While a job runs, Apply/load/process controls lock (previous
+disabled state restored exactly) so renders cannot interleave or
+swap source mid-job; Cancel stays live, cancels all in-flight
+tokens, leaves output unchanged and records no SafeBoot fault.
+Oracle `tests/test_apply_worker_migration.mjs` 71/71 (RED first):
+job/config/UI presence, no sync handler calls remain for the
+migrated renders, real-thread dispatch of sidechain/grab/subComp
+bit-identical to sync, caller buffers not detached.
+Reds: browser Blob-worker + audible/no-freeze on Manager PC still
+deciding proof; scans (codec/repair), validation harness, album
+LUFS/TP measure, width measure scan and Process Stage 6/7 remain
+sync on the main thread and can pause on long files (labelled).

@@ -59,3 +59,26 @@ NaN audio/key fail-closed, hostile params clamped, deterministic.
 - Audible result UNVERIFIED here; Manager PC retest is deciding
   proof. This push also carries section 13 removal compensation
   (`flowdaw-subcomp.js`, local web-11) which was not yet live.
+
+## Update 2026-12-17 web-13: lookahead + external key offset
+
+- Lookahead control (UI default 5 ms, range 0-50 ms,
+  `opts.lookaheadMs`): offline non-causal GR advance — the GR
+  envelope shifts earlier by lookaheadSamples so ducking is in
+  place before a key transient. Audio is NOT delayed; latency
+  stays 0, alignment preserved; final lookahead-length of GR
+  holds its last value. Report declares lookaheadMs/Samples.
+  Measured (oracle): key burst at 0.5 s, attack 20 ms — pre-onset
+  window 0.48-0.50 s drop 0.000 dB at 0 ms vs 4.772 dB at 25 ms.
+- External key offset control (UI -2000..+2000 ms, default 0,
+  `opts.externalKeyOffsetMs`): positive delays the external key
+  later (silence first), negative advances it (head skipped).
+  Internal/demo keys never offset (bit-identical leak test).
+  Measured: burst 0.5-1.0 s, +200 ms => 0.00 dB drop at
+  0.55-0.65 s and >3 dB at 0.8-0.9 s; -200 ms => 12.00 dB drop
+  already at 0.35-0.45 s.
+- Hostile NaN/Inf lookahead/offset fail to 0; values capped
+  50 ms / 2000 ms. Off/missing-external identity preserved with
+  lookahead+offset set. Apply now runs in the worker queue.
+- Reds unchanged otherwise: offline render, peak envelope,
+  linear key resample (key-only, sync, before queueing).

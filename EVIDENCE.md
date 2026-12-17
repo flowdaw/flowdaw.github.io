@@ -525,3 +525,113 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
 - index 123,500 B sha256 3c1c0582... docs identical.
 - Reds: browser Blob-worker + audible PC retest owed; other Apply
   handlers still sync; JSON parse/stringify single ops.
+
+## 2026-12-17 05:00 CET removal compensation web-12
+- Manager rules: removing 30Hz bass compensated; removing 16kHz air compensated.
+- Oracle tests/test_subcomp.mjs 24 PASS 0 FAIL exit 0 (RED first: module missing exit 1; oracle caught invented harmonics + gate target flaw, fixed in code).
+- Sub: subEnergy -8.5->-30.7 dB, bass40-120 -48.6 (HP-only) -> -13.7 dB, TP -1.00 dBTP, mono-safe, crest 5.1->7.8.
+- Air: airEnergy -18.1->-36.6 dB, brightness8-12k -136.4 (LP-only) -> -38.2 dB, alias guard >19k >=20dB below brightness, TP -4.07.
+- Commit 31f655320c5ef44490a53cfd287f01ca962b8d17; live https://flowdaw.github.io/ HTTP 200 138575 B cmp IDENTICAL (Pages lag 3 stale reads caught); flowdaw-subcomp.js 200 11099 B IDENTICAL.
+- Web suite: TIMEOUT-INCOMPLETE under parallel CPU load (29 PASS at 110s, stuck pre-existing section, not PASS claimed).
+- Audible UNVERIFIED, Manager PC retest deciding.
+
+## 2026-12-17 ~05:06 CET Sidechain Dynamic EQ section 14 (web-12)
+- Visible section 14 in index: external key file picker, demo key
+  button (generated kick pulses, plays + arms), global + per-band
+  key source internal/external/demo/off, 4 bands freq/Q/threshold/
+  ratio/attack/release/range, GR curve canvas + per-band GR readout,
+  Apply via baseChans/setOut to processed output. Clean-room
+  product-native name, zero QLEEBO refs in new files (grep checked).
+- DSP flowdaw-sidechain-eq.js 10,012 B sha256
+  d1ec5bc3db52130d83e1047adcea703b75647ecaf8aade2a7d1bfe64b19307de,
+  docs copy identical: RBJ bandpass-filtered key -> peak envelope
+  attack/release -> GR=-(1-1/ratio)*max(0,levelDb-thr) capped by
+  range -> per-sample RBJ peaking gain. Off/external-missing/
+  below-threshold/ratio-1/range-0 bit-identical identity;
+  hostile NaN audio/key fail-closed.
+- Oracle tests/test_sidechain_eq.mjs 34 PASS 0 FAIL exit 0:
+  external duck 100 Hz 12.00 dB (range cap), demo kick duck 80 Hz
+  overall 5.55 dB GR max -12.00 mean -7.68, internal duck 250 Hz,
+  leak 8 kHz 0.0021 dB with GR active, external-absent + off
+  identity, release recovery, deterministic.
+- Neighbours: tests/test_subcomp.mjs 24 PASS 0 FAIL exit 0
+  (section 13 compensation, first live in this web-12);
+  tests/test_web.mjs 133 PASS TOTAL FAILs=0 exit 0 (sidechain demo
+  arm/apply/GR readout/external-missing checks included; first run
+  timed out at 280 s under parallel load 85 PASS 0 FAIL, second
+  exposed a test-stub bug els.scGlobalSource undefined, fixed in
+  test, third green — timeout/crash never claimed as PASS).
+- Concurrency: local web-11 (126,791 B, section 13) vs live web-10
+  (123,500 B sha256 3c1c0582...) at start; a parallel track pushed
+  commit 31f655320c5ef44490a53cfd287f01ca962b8d17 "web-12: removal
+  compensation sub/air + sidechain EQ" including this section +
+  compensation files before this track's own push, so no duplicate
+  push of index/modules. Follow-up push carries only EVIDENCE.md,
+  tests/test_sidechain_eq.mjs, tests/test_web.mjs (stub fix).
+- Live read-back: https://flowdaw.github.io/ 200, 138,575 B,
+  sha256 901f950dd1ab332664d7f994d09de5f31c1b5fadb2ea6544349cef01d6297554,
+  cmp IDENTICAL to local index (docs identical); flowdaw-sidechain-eq.js
+  200 10,012 B IDENTICAL; flowdaw-subcomp.js 200 11,099 B IDENTICAL.
+- Honest reds: offline render not realtime insert, no lookahead
+  (fast attack transient edge possible), peak-envelope threshold
+  calibration, external key sample-0 aligned no offset control,
+  linear key resample key-only. Audible UNVERIFIED; Manager PC
+  retest deciding proof.
+
+## 2026-12-17 ~05:20 CET web-13 Apply worker migration + sidechain lookahead/offset
+- All remaining Apply handlers migrated to worker queue via runJob:
+  codec notch, reverb, grab EQ (new pure applyBands, bit-identical),
+  repair/trackFX/edit (per-channel under apply lock), Density,
+  Learn profile+EQ, Width+shimmer, Vocal, sub/air compensation,
+  Sidechain EQ; plus Layers + Learn-reference profile. FINISH/
+  spectral already queued. applyJobConfig 17 modules/21 jobs;
+  fallback map covers every job (identical sync call, labelled).
+  Apply/load/process controls lock during jobs (prev disabled state
+  restored); Cancel cancels in-flight tokens, output unchanged,
+  no SafeBoot fault for user cancel.
+- Sidechain lookahead control (default 5 ms, 0-50): offline GR
+  advance, audio not delayed, latency 0. Measured pre-onset drop
+  0.000 dB (0 ms) vs 4.772 dB (25 ms). External key offset control
+  (-2000..+2000 ms): +200 => 0.00 dB at 0.55-0.65 s, ducking at
+  0.8-0.9 s; -200 => 12.00 dB already at 0.35-0.45 s; internal
+  key bit-identical under offset (leak test).
+- Oracle tests/test_apply_worker_migration.mjs 71 PASS 0 FAIL
+  (RED first: lookahead pre-duck 0.000 dB). Neighbours: sidechain
+  34/34, worker queue 79/79 (module pin 14->17), grab/layers
+  32/32, subcomp 24/24, width 21/21.
+- index.html+docs 142,972 B sha256
+  356f7a9dc7a9e6599c8a90472da6f52fc0158885f71dc321c17db1e66be0e700.
+  Zero cross-project refs in changed files (grep 0).
+- Web suite TIMEOUT-INCOMPLETE twice under parallel CPU load
+  (280 s: 118 PASS 0 FAIL incl. migrated reverb/grab/layers/
+  repair/FX/edit/density/learn/width/vocal; 600 s rerun slower:
+  92 PASS 0 FAIL) — not claimed PASS.
+- Reds: browser Blob-worker no-freeze + audible UNVERIFIED,
+  Manager PC retest deciding; scans/validation/album measure/
+  width measure/Process Stage 6-7 still sync (labelled in UI);
+  key resample sync before queueing.
+- Push commit + live read-back: follow-up entry after Pages lag.
+
+### Follow-up 2026-12-17 ~05:35 CET — web-13 push + live read-back
+- A parallel track built AUTO OPTIMAL on top of this migration
+  (same index, autoOptimal added to apply lock/fallback/worker
+  jobs) and pushed commit
+  9dc07db2ae315ccee9501b367f485469b4403078 (18 paths incl.
+  index/docs, flowdaw-worker.js, flowdaw-sidechain-eq.js,
+  flowdaw-grab-eq.js + docs copies) before this track's own push,
+  so no duplicate index/module push. Correction to entry above:
+  live index is the merged web-13, not 142,972 B.
+- Live read-back (1 stale 138,575 B read, then): 
+  https://flowdaw.github.io/ 200, 152,308 B, sha256
+  58c1592869419fa77bdc372053a11abec24b0e40aa2c1e825f68cae4db962585,
+  cmp IDENTICAL to local index (docs identical), scLookahead
+  control present live. flowdaw-sidechain-eq.js 200 11,097 B
+  IDENTICAL, flowdaw-worker.js 200 36,395 B IDENTICAL,
+  flowdaw-grab-eq.js 200 8,315 B IDENTICAL.
+- Oracle re-run on merged tree: 71 PASS 0 FAIL exit 0.
+- This follow-up push carries only EVIDENCE.md, FLOWDAW-WORKER.md,
+  FLOWDAW-SIDECHAIN-EQ.md, tests/test_apply_worker_migration.mjs,
+  tests/test_web.mjs, tests/test_worker_queue.mjs.
+- Audible/no-freeze UNVERIFIED; Manager PC retest deciding proof:
+  press each Apply on a long file (should stay responsive, phase
+  in section 12, Cancel works), Sidechain lookahead/offset.

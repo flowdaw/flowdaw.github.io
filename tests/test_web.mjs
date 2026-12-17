@@ -462,7 +462,11 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   check("section13 label", html.includes("13 \u00b7 Removal compensation"));
   // Section 14 Sidechain Dynamic EQ wiring: demo key arm + apply + GR readout
   check("section14 label", html.includes("14 \u00b7 Sidechain Dynamic EQ") && html.includes("External key file") && html.includes("Demo key: play kick pulses"));
+  for (const id of ["scGlobalSource","scState","scGrText","scCanvas",...[0,1,2,3].flatMap(i=>["scSource"+i,"scFreq"+i,"scQ"+i,"scThr"+i,"scRatio"+i,"scAtk"+i,"scRel"+i,"scRange"+i])]) els[id] ??= makeEl(id);
   els.scGlobalSource.value = "per-band";
+  els.scLookahead ??= makeEl("scLookahead"); els.scLookahead.value = "5";
+  els.scKeyOffset ??= makeEl("scKeyOffset"); els.scKeyOffset.value = "0";
+  check("sidechain lookahead+offset controls", html.includes('id="scLookahead"') && html.includes('id="scKeyOffset"'));
   const scDefs = [[80,1,-24,4,5,150,12,"demo"],[250,1,-24,3,10,200,9,"off"],[1000,1.4,-24,3,5,150,9,"off"],[4000,1.4,-24,2,2,100,6,"off"]];
   scDefs.forEach((d,i)=>{ els["scFreq"+i].value=String(d[0]); els["scQ"+i].value=String(d[1]);
     els["scThr"+i].value=String(d[2]); els["scRatio"+i].value=String(d[3]);
@@ -473,7 +477,7 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   await els.scApply._handlers.click();
   check("sidechain apply GR readout per band", /Band 1 80 Hz Q1 demo/.test(els.scGrText.textContent) &&
     /GR max -\d/.test(els.scGrText.textContent) && /Band 4 4000 Hz/.test(els.scGrText.textContent), els.scGrText.textContent);
-  check("sidechain apply state + processed output", /Applied on/.test(els.scState.textContent) &&
+  check("sidechain apply state + processed output", /Applied on/.test(els.scState.textContent) && /lookahead 5 ms/.test(els.scState.textContent) && /ext key offset 0 ms/.test(els.scState.textContent) &&
     els.download.disabled === false, els.scState.textContent);
   els.scGlobalSource.value = "external"; // no key file loaded in stub
   await els.scApply._handlers.click();
