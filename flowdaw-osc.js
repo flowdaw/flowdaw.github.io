@@ -107,6 +107,14 @@
     for (var i = 0; i < n; i++) out[i] = this.next(wave);
     return out;
   };
+  // Pure entry point for worker dispatch (global-path jobs cannot carry
+  // an Osc instance): bit-identical to new Osc(sr).setFreq(freq)
+  // .render(wave, n), including hostile clamps. Unknown wave = saw.
+  function renderPreview(wave, freq, sr, n) {
+    var osc = new Osc(sr);
+    osc.setFreq(freq);
+    return osc.render(wave, n);
+  }
 
   // ---- Additive (DDSP-style) harmonic bank ----
   // Phase accumulated per sample from instantaneous f0; never reset.
@@ -317,6 +325,7 @@
     polyblep: polyblep,
     polyblamp: polyblamp,
     Osc: Osc,
+    renderPreview: renderPreview,
     AdditiveBank: AdditiveBank,
     nyquistGuardGain: nyquistGuardGain,
     AdaaTanh: AdaaTanh,

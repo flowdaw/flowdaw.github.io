@@ -863,3 +863,23 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
 - Oracle tests/test_pro_daw.mjs RED 7/60 -> GREEN 85/85 (envelope/automation/tap/metronome/marker/peak math measured, DAW-first order + palette asserted).
 - Neighbours: controls audit 32/32, auto-optimal 20/20, mixer 83/83, piano 107/107, sequencer 73/73, project 79/79, browser-defects 9/9. Inline scripts syntax OK.
 - index.html = docs/index.html 181,853 B sha256 06cc7e5410d8b003ab643be227ec2cc7fdb4ab437e340c9faf9fbd45e409c087. Backup ../backup-pre-pro-daw-20261217.html (157,807 B c63ac2ea...). NOT pushed; batch push later one card. Manager PC/browser retest still the audible/visual gate.
+
+## Preview worker queue (2026-12-17 19:24 CET, lag-queue red)
+- Translation + oscillator previews moved off main thread: worker jobs
+  translation/oscPreview, modules 19->21, pure FlowDAWOsc.renderPreview
+  bit-identical to instance render, handlers async via runJob with
+  identical labelled fallback, preview buttons in apply lock,
+  translation stale-source guard discards + logs. Detail:
+  FLOWDAW-LAG-QUEUE.md.
+- Oracle tests/test_preview_worker.mjs RED -> 52/52; neighbours
+  translation 32/32, osc 49/49, lag 41/41, controls 32/32,
+  worker_queue 79/79, pro_daw 85/85. test_web harness repaired
+  (timer globals, keydown chain, stale pins): re-run exit 0,
+  134 PASS 0 FAIL.
+- Verifier blocker fixed: cancel-during-handshake queue hang (RED
+  TIMEOUT-HANG -> GREEN, job never posted, next job succeeds) +
+  state-label/fallback-label/empty guards. Detail FLOWDAW-LAG-QUEUE.md.
+- index/docs 184,258 B sha256 cc515e23; worker/docs 37,957 B ad9caf30;
+  osc/docs 13,551 B b5f7353a. Zero cross-project refs in touched files.
+- Reds: push/live read-back below; browser no-freeze UNVERIFIED,
+  Manager PC retest deciding.

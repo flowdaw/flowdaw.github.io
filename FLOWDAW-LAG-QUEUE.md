@@ -63,8 +63,50 @@ VM under parallel load; absolute numbers inflated, ratios are the signal.
   built (worker is the route on https).
 - Codec/repair scans moved to worker 2026-12-17 06:24 (jobs
   codecScan/repairAnalyze, oracle test_scan_worker.mjs 20/20;
-  before 545/1608 ms and 548/1841 ms at 10/30 s). Width measure
-  + verify-master gate still sync (labelled).
+  before 545/1608 ms and 548/1841 ms at 10/30 s). Width measure still sync (labelled). Verify-master gate moved
+  to worker 2026-12-17 08:56 (job verifyMaster, oracle
+  test_verify_worker.mjs 15/15; cancel/fault FAIL named).
 - Browser Blob-worker + no-freeze on Manager PC UNVERIFIED — deciding
   proof: long file, Process + Validate + scrub seek while playing,
   page stays responsive, Cancel during Stage 6/7 discards output.
+
+## Preview worker queue (2026-12-17 19:24 CET, lag-queue red closed)
+- Before: translation audition rendered synchronously on the main
+  thread (whole file, Float64 pre-copies); oscillator preview built an
+  Osc instance inline. UI copy said "translation/osc previews remain
+  main-thread".
+- Fix: worker jobs `translation`=FlowDAWTranslation.process(system,L,R,sr)
+  and `oscPreview`=FlowDAWOsc.renderPreview(wave,freq,sr,n) (new pure
+  entry point, bit-identical to Osc instance render incl. hostile
+  clamps; unknown wave = documented saw). Worker modules 19 -> 21.
+  Handlers async via runJob, identical sync calls only in the labelled
+  fallback map; transPlay/oscPlay added to apply lock; translation
+  source/output/finish identity rechecked after await, stale preview
+  discarded + logged, never played. No Float64 pre-copy (worker pack
+  copies; fallback sanitize copies).
+- Oracle tests/test_preview_worker.mjs RED (job unregistered) ->
+  52/52: registry/copy/lock/stale-guard, renderPreview bit-identical
+  4 waves + deterministic + hostile finite/bounded + count cap 2^24,
+  wire-shaped pack/unpack bit-identical both jobs, inputs unmutated.
+  Neighbours: translation 32/32, osc 49/49, lag 41/41, controls
+  32/32, worker_queue 79/79 (pin 19->21), pro_daw 85/85.
+- test_web harness repaired (sandbox lacked clearTimeout/setInterval/
+  clearInterval, crashed at demo click; two keydown handlers overwrote;
+  stale heading/mixer-strip/width-default pins updated to current UI):
+  First run 131 PASS 1 FAIL (width pin) + TIMEOUT-INCOMPLETE 240 s
+  under parallel load; after width pin fix, re-run exit 0,
+  134 PASS 0 FAIL TOTAL FAILs=0. Translation + osc handlers executed
+  PASS in DOM stub (fallback path).
+- Independent verifier FAIL (blocker) then fixed: cancel during worker
+  handshake hung the serial queue permanently (token already cancelled
+  at onCancel subscribe; unsub TDZ throw swallowed). Fix: recheck
+  isCancelled after ensureWorker (job never posted, fallback never
+  runs, worker stays ready), guarded doUnsub, settled-at-subscribe
+  never posts. Oracle RED TIMEOUT-HANG -> GREEN incl. cancel in
+  progress callback + next job succeeds. Minors fixed: preview state
+  label reset on cancel/error, early (file://) fallback labelled in
+  rtState, empty translation guarded before playChans.
+- Reds: browser Blob-worker no-freeze UNVERIFIED, Manager PC retest
+  deciding (long file, Play translation: page responsive, Cancel in
+  section 12 discards, incl. first job of session). Width measure
+  still sync (labelled).

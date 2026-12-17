@@ -641,6 +641,12 @@
       var w = null, spawnError = null;
       try { w = await ensureWorker(); }
       catch (e) { spawnError = e; }
+      // Cancel during handshake (first job / respawn): settle now.
+      // Without this recheck the token is already cancelled when
+      // onCancel subscribes below and the job hangs the serial queue.
+      // Worker (if it came up) stays ready for the next job; the
+      // cancelled job is never posted and fallback never runs.
+      if (isCancelled(opts)) { stats.cancels++; throw cancelledError(jobName); }
       if (!w) {
         // Honest fallback: explicit caller function only, labelled.
         if (fallback && typeof fallback[jobName] === "function") {
@@ -666,17 +672,24 @@
                            mode: "worker" }, null);
       return new Promise(function (resolve, reject) {
         var settled = false;
-        var unsub = onCancel(opts, function () {
-          if (settled) return; settled = true; unsub();
+        // Guard: an already-cancelled token fires the callback
+        // synchronously inside onCancel, before the assignment below
+        // completes; calling the not-yet-assigned unsub would throw
+        // (swallowed by the token) and leave the promise unsettled.
+        var unsub = null;
+        function doUnsub() { if (unsub) { var u = unsub; unsub = null; u(); } }
+        unsub = onCancel(opts, function () {
+          if (settled) return; settled = true; doUnsub();
           stats.cancels++;
           teardownWorker();  // terminate: only reliable stop for sync work
           if (lastMode === "worker") lastMode = "idle";
           reject(cancelledError(jobName));
         });
+        if (settled) { doUnsub(); return; }  // cancelled at subscribe: never post
         w.onmessage = function (ev) {
           var msg = ev && ev.data;
           if (!msg || msg.id !== id || settled) return;
-          settled = true; unsub();
+          settled = true; doUnsub();
           if (msg.type === "done") {
             var result;
             try { result = unpackValue(msg.result); }
@@ -690,7 +703,7 @@
           }
         };
         w.onerror = function (err) {
-          if (settled) return; settled = true; unsub();
+          if (settled) return; settled = true; doUnsub();
           teardownWorker();
           if (lastMode === "worker") lastMode = "idle";
           // Fail-closed: never auto-rerun on main thread after a worker
@@ -702,7 +715,7 @@
           w.postMessage({ type: "run", id: id, job: jobName, args: packedArgs.packed },
                         packedArgs.transfer);
         } catch (e) {
-          if (!settled) { settled = true; unsub(); reject(e); }
+          if (!settled) { settled = true; doUnsub(); reject(e); }
         }
       });
     }
@@ -750,6 +763,7 @@
       "flowdaw-verify-master.js",
       "flowdaw-learn.js", "flowdaw-studio.js", "flowdaw-layers.js",
       "flowdaw-grab-eq.js", "flowdaw-subcomp.js", "flowdaw-sidechain-eq.js",
+      "flowdaw-translation.js", "flowdaw-osc.js",
       "flowdaw-auto-optimal.js"];
     return {
       modules: files.map(function (f) { return { url: new URL(f, base).href }; }),
@@ -781,6 +795,8 @@
         subComp: "FlowDAWSubComp.process",            // (chans,sr,opts)
         airComp: "FlowDAWSubComp.processAir",         // (chans,sr,opts)
         sidechain: "FlowDAWSidechainEq.process",      // (chans,sr,opts)
+        translation: "FlowDAWTranslation.process",   // (system,L,R,sr)
+        oscPreview: "FlowDAWOsc.renderPreview",      // (wave,freq,sr,n)
         autoOptimal: "FlowDAWAutoOptimal.runAutoOptimal" // (chans,sr,opts)
       }
     };

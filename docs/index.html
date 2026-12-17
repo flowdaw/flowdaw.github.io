@@ -455,7 +455,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 
 <section class="card" aria-label="Realtime preview and worker queue">
 <h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
-<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate and Process Stage 6/7 also queue in the worker; translation/osc previews remain main-thread.</p>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews also queue in the worker.</p>
 <div class="row">
 <label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
 <label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
@@ -1704,7 +1704,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
     cannot interleave or swap source mid-job; Cancel stays live.
     Fallback map = the identical sync calls, labelled main-thread. */
  let applyRunner=null;const applyTokens=new Set();
- const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate","verify"];
+ const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate","verify","transPlay","oscPlay"];
  let applyLockDepth=0,applyLockPrev=null;
  async function withApplyLock(fn){
    if(applyLockDepth===0){applyLockPrev={};
@@ -1737,10 +1737,13 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    truePeakDb:(...a)=>FlowDAWValidation.truePeakDb(...a),
    codecScan:(...a)=>FlowDAWCodec.detectCodecArtifacts(...a),
    verifyMaster:(...a)=>FlowDAWVerifyMaster.verifyMaster(...a),
+   translation:(...a)=>FlowDAWTranslation.process(...a),
+   oscPreview:(...a)=>FlowDAWOsc.renderPreview(...a),
    repairAnalyze:(...a)=>FlowDAWRepair.analyze(...a)};
  async function runJob(name,args,fallback,opts){
    return withApplyLock(async()=>{
    if(typeof FlowDAWWorker==="undefined"||typeof location==="undefined"||!/^https?:$/.test(location.protocol)){
+     const st0=$("rtState");if(st0)st0.textContent="Queued Apply: "+name+" main-thread fallback (no worker on this page/protocol) — may pause";
      if(fallback)return fallback(...args);
      const fb=applyFallbacks[name];if(fb)return fb(...args);
      throw new Error("no fallback for job "+name);}
@@ -1852,30 +1855,47 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    log("Codec notch applied depth "+r.stats.depthDb+"dB freqs "+r.stats.frequenciesHz.map(f=>f.toFixed(0)).join(","),"ok");
  }));
 
- /* Translation audition */
- if($("transPlay"))$("transPlay").addEventListener("click",safe("trans",()=>{
+ /* Translation audition: render queues in the worker (long files no
+    longer block the tab); labelled main-thread fallback only with no
+    worker. Source identity rechecked after the await: a swapped
+    source/output discards the preview instead of playing stale audio. */
+ if($("transPlay"))$("transPlay").addEventListener("click",safe("trans",async()=>{
    if(typeof FlowDAWTranslation==="undefined")throw new Error("translation module missing");
    const wet=wetChans(),src=srcChans();
    const base=wet||(src?{chans:src.chans,sr:src.sr,label:"original"}:null);
    if(!base){log("Translation: load audio first","warn");return;}
    const sys=$("transSystem").value;
    const L=base.chans[0],R=base.chans[1]||base.chans[0];
-   const r=FlowDAWTranslation.process(sys,Float64Array.from(L),Float64Array.from(R),base.sr);
+   const srcAtStart=srcBuf,outAtStart=outChannels,finishAtStart=finishChans;
+   $("transState").textContent="Rendering "+sys+" preview…";
+   let r;
+   try{r=await runJob("translation",[sys,L,R,base.sr],(...a)=>applyFallbacks.translation(...a));}
+   catch(e){$("transState").textContent=(e&&e.code==="FLOWDAW_CANCELLED")
+     ?"Translation preview cancelled — nothing played":"Translation preview failed — see error log";throw e;}
+   const translationStale=srcBuf!==srcAtStart||outChannels!==outAtStart||finishChans!==finishAtStart;
+   if(translationStale){$("transState").textContent="Translation preview discarded — source changed while rendering";
+     log("Translation preview discarded: source changed while rendering","warn");return;}
+   if(r.left.length===0){$("transState").textContent="Translation preview: empty audio, nothing to play";
+     log("Translation preview: empty audio","warn");return;}
    playChans([r.left,r.right],base.sr);
    $("transState").textContent="Playing "+sys+" ("+base.label+", house approximation)";
    log("Translation audition: "+sys+" on "+base.label,"ok");
  }));
 
- /* Oscillator preview */
- if($("oscPlay"))$("oscPlay").addEventListener("click",safe("osc",()=>{
+ /* Oscillator preview: pure renderPreview queues in the worker. */
+ if($("oscPlay"))$("oscPlay").addEventListener("click",safe("osc",async()=>{
    if(typeof FlowDAWOsc==="undefined")throw new Error("osc module missing");
    const sr=48000,freq=Math.max(20,Math.min(12000,Number($("oscFreq").value)||440));
-   const osc=new FlowDAWOsc.Osc(sr);osc.setFreq(freq);
-   const y=osc.render($("oscWave").value,sr);
+   const wave=$("oscWave").value;
+   $("oscState").textContent="Rendering "+wave+" preview…";
+   let y;
+   try{y=await runJob("oscPreview",[wave,freq,sr,sr],(...a)=>applyFallbacks.oscPreview(...a));}
+   catch(e){$("oscState").textContent=(e&&e.code==="FLOWDAW_CANCELLED")
+     ?"Oscillator preview cancelled — nothing played":"Oscillator preview failed — see error log";throw e;}
    const faded=Float32Array.from(y,(v,i)=>v*0.4*Math.min(1,i/480,(sr-i)/480));
    playChans([faded,faded],sr);
-   $("oscState").textContent="Playing "+$("oscWave").value+" "+freq+" Hz, 1 s, gain 0.4, 10 ms fades";
-   log("Oscillator preview: "+$("oscWave").value+" "+freq+"Hz","ok");
+   $("oscState").textContent="Playing "+wave+" "+freq+" Hz, 1 s, gain 0.4, 10 ms fades";
+   log("Oscillator preview: "+wave+" "+freq+"Hz","ok");
  }));
  /* Pass 2: spectral limiter, reverb3, grab EQ, layers, repair, studio */
  let undoStack=[];

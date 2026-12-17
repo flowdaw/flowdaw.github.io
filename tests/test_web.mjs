@@ -64,10 +64,10 @@ class FakeCtx {
 }
 const winHandlers = {};
 const sandbox = {
-  document: documentStub, console, setTimeout, BigInt, Math, Number, Float32Array, ArrayBuffer, DataView, Blob,
+  document: documentStub, console, setTimeout, clearTimeout, setInterval, clearInterval, BigInt, Math, Number, Float32Array, ArrayBuffer, DataView, Blob,
   requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   URL: { createObjectURL: () => "blob:stub", revokeObjectURL() {} },
-  window: { AudioContext: FakeCtx, innerWidth: 1200, addEventListener(ev, fn) { winHandlers[ev] = fn; }, removeEventListener() {} },
+  window: { AudioContext: FakeCtx, innerWidth: 1200, addEventListener(ev, fn) { const prev = winHandlers[ev]; winHandlers[ev] = prev ? (e => { prev(e); fn(e); }) : fn; }, removeEventListener() {} },
 };
 sandbox.window.window = sandbox.window;
 sandbox.globalThis = sandbox; sandbox.self = sandbox;
@@ -97,7 +97,7 @@ check("verify master measured gate runs on processed output",
 await els.download._handlers.click();
 const logText = els.log.children.map(c => c.textContent).join("\n");
 check("error log records flow, no ERROR", logText.includes("Processed") && !logText.includes("ERROR"));
-check("process log shows Stage 6 Space + Stage 7 TP measured", /Stage 6 Space wet 18%/.test(logText) && /Stage 7 TP limiter ceiling -1\.00 dBTP: in -?\d+\.\d\d -> out -?\d+\.\d\d dBTP, max GR/.test(logText), logText.split("\n").filter(l=>/Stage [67]/.test(l)).join(" | "));
+check("process log shows Stage 6 Space + Stage 7 TP measured", /Stage 6 Space wet \d+% decay/.test(logText) && /Stage 7 TP limiter ceiling -1\.00 dBTP: in -?\d+\.\d\d -> out -?\d+\.\d\d dBTP, max GR/.test(logText), logText.split("\n").filter(l=>/Stage [67]/.test(l)).join(" | "));
 
 // --- DSP hostile / third-pass probes ---
 {
@@ -237,7 +237,7 @@ check("honest labels present", html.includes("Stage 6 · Space") && html.include
     T.trackAudible({ mute: true, solo: true }, true) === false &&
     T.trackAudible({ mute: false, solo: false }, true) === false &&
     T.trackAudible({ mute: false, solo: true }, true) === true);
-  check("S1 DAW section visible + mixer/piano wired labels", html.includes("1 · DAW — transport, timeline, tracks") &&
+  check("S1 DAW section visible + mixer/piano wired labels", html.includes("Arrangement — timeline, tracks, mixer, piano roll, sequencer") &&
     html.includes("Mixer") && html.includes("Piano roll") && html.includes("Step sequencer") &&
     !html.includes("Not yet"));
   check("S2 ruler/tracks/playhead present", html.includes('id="dawRuler"') && html.includes('id="dawTracks"') && html.includes('id="playhead"'));
@@ -277,7 +277,7 @@ check("honest labels present", html.includes("Stage 6 · Space") && html.include
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", moduleSrcs.length === 30 && moduleSrcs.includes("flowdaw-subcomp.js") && moduleSrcs.includes("flowdaw-sidechain-eq.js") && moduleSrcs.includes("flowdaw-auto-optimal.js") && moduleSrcs.includes("flowdaw-verify-master.js") && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 31 /* +realtime; lag-queue added no module */ && moduleSrcs.includes("flowdaw-subcomp.js") && moduleSrcs.includes("flowdaw-sidechain-eq.js") && moduleSrcs.includes("flowdaw-auto-optimal.js") && moduleSrcs.includes("flowdaw-verify-master.js") && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
@@ -288,22 +288,22 @@ check("honest labels present", html.includes("Stage 6 · Space") && html.include
   check("piano grid 13 rows", els.pianoGrid.children.length === 13, String(els.pianoGrid.children.length));
   check("sequencer grid 4 lanes", els.seqGrid.children.length === 4, String(els.seqGrid.children.length));
   check("piano demo notes present", api.roll.list().length === 4, String(api.roll.list().length));
-  // Mixer fader: strip0 children [title, faderLab, panLab, btns, readout]; faderLab child = input
-  const fader = els.mixer.children[0].children[1].children[0];
+  // Mixer fader: strip0 children [title, peak, faderLab, panLab, btns, readout]; faderLab child = input
+  const fader = els.mixer.children[0].children[2].children[0];
   fader.value = "-6"; fader._handlers.input({ target: fader });
   check("mixer fader -6dB exact gain", Math.abs(api.daw.tracks[0].gain - Math.pow(10, -6 / 20)) < 1e-12,
     String(api.daw.tracks[0].gain));
   check("mixer channel synced", api.mixerChannels[0].faderDb === -6);
-  const pan = els.mixer.children[0].children[2].children[0];
+  const pan = els.mixer.children[0].children[3].children[0];
   pan.value = "-1"; pan._handlers.input({ target: pan });
   check("mixer pan -1 stored", api.daw.tracks[0].pan === -1 && api.mixerChannels[0].pan === -1);
   pan.value = "0"; pan._handlers.input({ target: pan });
   fader.value = "-1"; fader._handlers.input({ target: fader });
   // Mixer mute button syncs track state (btns children[0]=mute)
-  const muteBtn = els.mixer.children[1].children[3].children[0];
+  const muteBtn = els.mixer.children[1].children[4].children[0];
   muteBtn._handlers.click({ currentTarget: muteBtn, target: muteBtn });
   check("mixer mute syncs track", api.daw.tracks[1].mute === true && api.mixerChannels[1].mute === true);
-  const muteBtn2 = els.mixer.children[1].children[3].children[0];
+  const muteBtn2 = els.mixer.children[1].children[4].children[0];
   muteBtn2._handlers.click({ currentTarget: muteBtn2, target: muteBtn2 });
   check("mixer unmute syncs track", api.daw.tracks[1].mute === false);
   // Piano toggle: row for pitch 60 is last row (index 12), step 4 cell children[1+4]
@@ -445,7 +445,7 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   // Pass 4 wiring: Width, Vocal Assistant, Decay Rate EQ, loop-lock
   await els.demo._handlers.click();
   await els.widthApply._handlers.click();
-  check("width applied measured corr/mono/side shown", /Applied amount 100% cents 12 shimmer 25%/.test(els.widthState.textContent) && /correlation -?\d/.test(els.widthState.textContent), els.widthState.textContent);
+  check("width applied measured corr/mono/side shown", /Applied amount 35% cents 9 shimmer 0%/.test(els.widthState.textContent) && /correlation -?\d/.test(els.widthState.textContent), els.widthState.textContent); // optimal defaults on load: width 35%/9c
   els.vocalStyle.value = "rapped"; await els.vocalStyle._handlers.change({ target: els.vocalStyle });
   check("vocal style loads editable preset", els.vocalThr.value === "-16" && /rapped chain:/.test(els.vocalState.textContent), els.vocalState.textContent);
   await els.vocalApply._handlers.click();
