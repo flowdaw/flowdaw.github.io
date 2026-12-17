@@ -88,6 +88,46 @@ const hostile = new Float32Array(SR); hostile[10] = NaN; hostile[20] = Infinity;
 const hos = C.detectCodecArtifacts([hostile], SR);
 check("hostile NaN/Inf finite result", hos.detected === false && Number.isFinite(hos.stats.rms));
 
+// ---- detector: pure tones NOT detected (queued red 2026-12-17 ~06:24:
+// 440 Hz sine 1 s stereo DETECTED f0 58.6 stride 820). Measured cause:
+// flagged clusters were numerical-floor ripples -165..-273 dB below the
+// spectral peak, while the codec fixture sits at -26.9 dB rel peak. ----
+const pureTone = (f, sec, sr, amp = 0.5, stereo = false) => {
+  const n = Math.round(sec * sr), x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = amp * Math.sin(2 * Math.PI * f * i / sr);
+  return stereo ? [x, x] : [x];
+};
+for (const [f, sec, sr, st] of [[440,1,48000,true],[440,1,44100,false],
+    [100,2,48000,false],[55,2,48000,true],[1000,1,48000,false],
+    [6000,1,48000,false],[12000,1,48000,false],[440,4,44100,true],
+    [220,0.5,48000,true],[880,3,32000,false]]) {
+  const d = C.detectCodecArtifacts(pureTone(f, sec, sr, 0.5, st), sr);
+  check("pure tone " + f + "Hz " + sec + "s @" + sr + (st ? " stereo" : " mono") +
+    " not detected", d.detected === false,
+    "f0=" + d.fundamentalHz + " clusters=" + d.clusters.length);
+}
+// Leak: out-of-band pure tone leaves zero floor clusters after the fix.
+const leak440 = C.detectCodecArtifacts(pureTone(440, 1, 48000, 0.5, true), 48000);
+check("pure 440Hz leaves zero clusters (no numerical-floor leak)",
+  leak440.clusters.length === 0, "clusters=" + leak440.clusters.length);
+// Efficacy/scale-invariance: codec fixture scaled x0.01 still detected
+// (relative floor, not absolute), same f0/stride.
+const quiet = Float32Array.from(codec, v => v * 0.01);
+const detQ = C.detectCodecArtifacts([quiet], SR);
+check("codec fixture x0.01 still detected (scale invariant)",
+  detQ.detected === true && detQ.strideProduct === 8 &&
+  near(detQ.fundamentalHz, det.fundamentalHz, 1),
+  "f0=" + detQ.fundamentalHz + " stride=" + detQ.strideProduct);
+// Hostile: DC offset + pure tone, and tone buried in -140 dB noise.
+const dcTone = pureTone(440, 1, 48000)[0];
+for (let i = 0; i < dcTone.length; i++) dcTone[i] += 0.3;
+check("DC + pure tone not detected",
+  C.detectCodecArtifacts([dcTone], 48000).detected === false);
+const noisyTone = pureTone(440, 1, 48000)[0], rnt = rng(11);
+for (let i = 0; i < noisyTone.length; i++) noisyTone[i] += 1e-7 * (2 * rnt() - 1);
+check("pure tone + 1e-7 noise not detected",
+  C.detectCodecArtifacts([noisyTone], 48000).detected === false);
+
 // ---- notch filterbank: measured attenuation, music preserved ----
 const notched = C.applyNotchFilterbank([codec], SR, det.harmonics, { depthDb: 18 });
 const tail = notched.channels[0].slice(SR); // skip filter settle

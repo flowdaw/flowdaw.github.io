@@ -11,7 +11,14 @@
 //      over a ±25-bin window (guard ±2 bins excluded), alpha=5 default.
 //      MAD is median absolute deviation, unscaled (no 1.4826 factor), so
 //      alpha matches the supplied rule. MAD epsilon-guarded; silence
-//      floor skips detection entirely.
+//      floor skips detection entirely. A flagged bin must also sit at
+//      or above -96 dB relative to the global spectral peak (16-bit
+//      LSB level): measured 2026-12-17, pure-tone numerical-floor
+//      ripples flag at -165..-273 dB rel peak and formed fake harmonic
+//      series, while the codec fixture sits at -26.9 dB rel peak.
+//      Relative (not absolute) so detection is scale-invariant; the
+//      honest limit is artifacts >96 dB below persistent peak content
+//      are not reported (below 16-bit delivery floor, notch pointless).
 //   3. Harmonic-spacing acceptance: flagged bins cluster; clusters must
 //      fit k*f0 (integer k) for a common spacing f0 consistent with a
 //      plausible stride product (sr/f0 near an integer), at least 3
@@ -64,6 +71,7 @@
   var MAX_DEPTH_DB = 24;
   var MIN_EXCESS_DB = 3;  // measured: noise-floor fluctuation 1.05 dB,
                           // codec tones >100 dB excess in oracle
+  var MIN_REL_PEAK_DB = -96; // rel global spectral peak; see header
   var MAX_SAMPLE = 4;
 
   function clamp(x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -205,6 +213,7 @@
       fftSize: spec.fftSize, hop: spec.hop, frames: spec.frames,
       rms: spec.rms, localWindowBins: LOCAL_WINDOW_BINS,
       madEpsilon: MAD_EPSILON, minExcessDb: MIN_EXCESS_DB,
+      minRelPeakDb: MIN_REL_PEAK_DB,
       silenceFloorRms: SILENCE_RMS,
       sampleRate: sr, method: "temporal-median+local-MAD+harmonic-spacing" };
     var empty = { detected: false, fundamentalHz: null, strideProduct: null,
@@ -214,6 +223,10 @@
       return empty;
     }
     var med = spec.medianMag, bins = med.length, binHz = spec.binHz;
+    var peakMag = 0;
+    for (var p = 0; p < bins; p++) if (med[p] > peakMag) peakMag = med[p];
+    var relFloorMag = peakMag * Math.pow(10, MIN_REL_PEAK_DB / 20);
+    stats.spectralPeakMag = peakMag;
     var logM = new Float64Array(bins);
     for (var i = 0; i < bins; i++) logM[i] = Math.log(med[i] + 1e-12);
     var kLo = Math.max(1, Math.ceil(bandLo / binHz));
@@ -229,7 +242,8 @@
       var lm = median(win);
       var lmad = Math.max(mad(win, lm), MAD_EPSILON);
       var excessDb = (logM[k] - lm) * 20 / Math.LN10;
-      if (logM[k] > lm + alpha * lmad && excessDb > MIN_EXCESS_DB)
+      if (med[k] >= relFloorMag &&
+          logM[k] > lm + alpha * lmad && excessDb > MIN_EXCESS_DB)
         flagged.push({ bin: k, freqHz: k * binHz, excessDb: excessDb });
     }
     // Cluster flagged bins (gap ≤2 bins = one cluster), peak = max excess.
@@ -521,5 +535,5 @@
     DEFAULTS: { fftSize: DEFAULT_N, alpha: DEFAULT_ALPHA, bandHz: DEFAULT_BAND,
       localWindowBins: LOCAL_WINDOW_BINS, madEpsilon: MAD_EPSILON,
       silenceRms: SILENCE_RMS, maxDepthDb: MAX_DEPTH_DB,
-      minExcessDb: MIN_EXCESS_DB } };
+      minExcessDb: MIN_EXCESS_DB, minRelPeakDb: MIN_REL_PEAK_DB } };
 });

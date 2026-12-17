@@ -635,3 +635,151 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
 - Audible/no-freeze UNVERIFIED; Manager PC retest deciding proof:
   press each Apply on a long file (should stay responsive, phase
   in section 12, Cancel works), Sidechain lookahead/offset.
+
+## 2026-12-17 ~05:35 CET AUTO OPTIMAL one-button (web-13, merged)
+- flowdaw-auto-optimal.js: strict hierarchy [0]trim/DC [1]repair
+  [2]phase/stereo/mono-bass [3]sub30+air16k compensated (separate
+  candidates) [4]saturation crest-gated [5]spectral dynamics,
+  sidechain only with supplied key (never invented) [6]width then
+  reverb [7]glue+loudness-to-target within TP headroom+TP limiter
+  (dither explicit-only). Tier invariants (finite/length/DC/corr/
+  mono) + measured house score gate every candidate; reverted/
+  skipped stages logged with measured before/after. Optimal
+  defaults on load (single OPTIMAL_DEFAULTS source). Worker-queue
+  job + Cancel, A/B loudness-matched original.
+- Oracle tests/test_auto_optimal.mjs 20 PASS 0 FAIL exit 0:
+  LUFS -17.73 -> -14.00, TP -7.12 dBTP, score 15.342 -> 0.004,
+  corr 0.977, deterministic, silence/hostile safe, async stage
+  progress + cancel. Oracle caught invariant-length + width-export
+  bugs, fixed in code. ~30 s for 1.5 s audio under parallel load
+  (measure-heavy) — worker keeps UI alive; perf red.
+- Concurrency: parallel track merged AUTO into web-13 and pushed
+  commit 9dc07db2ae315ccee9501b367f485469b4403078; this track
+  verified live read-back itself: https://flowdaw.github.io/ 200
+  152,308 B sha256 58c1592869419fa77bdc372053a11abec24b0e40aa2c1e825f68cae4db962585
+  cmp IDENTICAL; flowdaw-auto-optimal.js 200 20,609 B sha256
+  54cf805a5e6159da30000f35f5ea0181be51546fb2f5e3a39522b43c9c0307bd IDENTICAL.
+  Zero cross-project refs in new files (grep 0).
+- Web suite TIMEOUT-INCOMPLETE 280 s (EXIT 124, 0 FAIL in tail
+  except stale module-count pin 29->30, fixed in this follow-up).
+- Reds: house score != ears; sidechain key not auto-fed from
+  section 14; reverb candidate skipped >180 s; audible/no-freeze
+  UNVERIFIED, Manager PC retest deciding.
+
+## Verify master gate (2026-12-17 ~05:30 CET, Manager: "run verify master button is false i think it does nothing")
+- Audit verdict: handler was NOT dead — live headless click gave 6/6 PASS
+  in 675 ms, Manager Chrome browser task also 6/6 — but it only
+  self-tested formulas on synthetic signals and never measured his
+  master; repeat presses looked identical. False scope, fixed.
+- Fix: button "Run verify master", new flowdaw-verify-master.js
+  (2,704 B, docs copy identical) combining 6 formula checks with
+  measured master gate via FlowDAWValidation (LUFS -14 target, TP
+  -1 dBTP ceiling, crest, correlation, DC, clipping, finite) on
+  processed output or original labelled; no audio = FAIL 6/7 named,
+  never fake PASS. Async yielding handler, Running label, run count
+  + timestamp, per-check list under button. Validation skipBark
+  opt-in (default unchanged) so gate skips Bark FFT.
+- Oracle tests/test_verify_master.mjs RED (module missing exit 1) ->
+  8/8 PASS exit 0: no-audio fail-closed, hot master TP 2.92 dBTP +
+  clipping FAIL measured, formula FAIL dominates, silence LUFS FAIL,
+  missing validation named, deterministic. Neighbour validation
+  45/45. test_web verify check updated to measured-gate format.
+- Browser proof local docs/index.html headless: no-audio FAIL 6/7
+  run #1; demo+process then WARN 12/13 processed output (LUFS
+  -12.86 vs -14 honest WARN, TP -2.69 PASS), 13 checks listed,
+  0 exceptions. Live headless retest blocked ERR_TUNNEL_CONNECTION
+  _FAILED in headless shell (curl live 200) — not claimed.
+- Push commit 4e94d1c713feeafa87b1c4f0094996b0e1ff2334 (verify slice
+  on live web-12 base, 8 paths); parallel track then pushed local
+  index containing same verify edits: live https://flowdaw.github.io/
+  200, 152,308 B, sha256 58c15928..., cmp IDENTICAL to local
+  index.html and docs/index.html; flowdaw-verify-master.js live 200
+  2,704 B IDENTICAL. Zero other-project references.
+- Honest reds: gate takes ~0.7-1.4 s under parallel CPU load
+  (yielding, labelled Running, not instant); thresholds house
+  -14/-1, WARN means listen; audible/visible on Manager PC retest
+  deciding (Ctrl+F5 for new button).
+
+## Lag queue measured fix (2026-12-17 ~05:45 CET)
+- Before (Node, synthetic stereo 48k, sync block, VM load-inflated):
+  10s/30s validate 2372/5039 ms, systemSim 10280/26865, layers
+  10287/28408, sub 5204/11529, air 4121/11397, Stage6 space
+  377/852, Stage7 TP 1519/3528. Layers/sub/air already worker but
+  Float64 pre-copied on main thread; validate/systemSim/Stage6/7 sync.
+- Fix: worker jobs +systemSim/integratedLufs/truePeakDb; index
+  __flowdawRunJob bridge + runHeavy routes Process Stage6/7, download
+  gate, validation harness, FINISH measure, album measure to worker
+  (single labelled sync fallback map, no-worker only); Process Cancel
+  terminates Stage6/7 job and discards output; layers/sub/air
+  pre-copies dropped; Mixer.processAt seek-in-place (bit-identical to
+  sliced copy) + createSeekCoalescer (scrub = 1 reschedule/frame,
+  latest wins); fader/pan/vol ticks no longer rebuild mixer DOM.
+- After main-thread: pack args ~5.5 ms (10s) / ~13 ms (30s) vs
+  seconds sync. Detail FLOWDAW-LAG-QUEUE.md.
+- Oracle tests/test_lag_queue.mjs RED -> 41/41. Neighbours mixer 83,
+  worker_queue 79/79 (stale pin 17->18), validation 46, space 34,
+  truepeak 50, apply migration 71, subcomp 24, layers 32 PASS.
+  Web TIMEOUT-INCOMPLETE 240 s EXIT124, 110 PASS, 2 stale pins
+  (wet 18->12, modules 30->31) fixed, rerun not claimed. Parallel
+  defects track unsaved-changes block broke web stub; harness stub
+  addEventListener added.
+- Push: parallel merged track commit ad839d7 already carried lag
+  files; live read-back index 155,340 B sha256 42d5a3ef cmp
+  IDENTICAL, worker/mixer IDENTICAL. Zero cross-project refs.
+- Reds: file:// fallback still sync labelled; codec/repair/width
+  scans + verify gate still sync; browser no-freeze UNVERIFIED,
+  Manager PC retest deciding (long file Process/Validate/scrub).
+
+## Scan worker queue (2026-12-17 ~06:24 CET, lag-queue red)
+- Before sync main-thread: codec scan 545 ms (10 s) / 1608 ms (30 s),
+  repair analyze 548 / 1841 ms (Node, synthetic stereo/mono 48 kHz).
+- Fix: worker jobs codecScan=FlowDAWCodec.detectCodecArtifacts,
+  repairAnalyze=FlowDAWRepair.analyze; both handlers async via runJob,
+  identical labelled fallback map entries, scan buttons added to
+  APPLY_LOCK_IDS; stale "scans may pause" copy corrected.
+- Oracle tests/test_scan_worker.mjs RED (job unregistered) -> 20/20.
+  Independent verifier PASS routing/fallback/lock, found stale
+  cross-source codecDet defect (notch kept old file harmonics after
+  load/cancel) -> fixed: setSource + scan-start clear codecDet,
+  disable notch, clear scan text; oracle +2 RED->GREEN.
+  Neighbours lag 41/41, worker_queue 79/79, codec 32/32, repair 32/32.
+- Red found, not fixed here: pure 440 Hz sine 1 s stereo is DETECTED
+  (f0 58.6 Hz, stride 820) — detector false positive on pure tone;
+  musical vibrato+noise fixture correctly not detected. Queued.
+- Reds: verify-master gate + translation/osc previews still sync;
+  browser no-freeze UNVERIFIED, Manager PC retest deciding.
+
+## CLAIM 2026-12-17 ~06:32 CET codec pure-tone false-positive fix
+- Slice: fix queued red (scan-worker entry ~06:24): pure 440 Hz sine
+  1 s stereo DETECTED as codec artifact (f0 58.6 Hz stride 820).
+- Files claimed: flowdaw-codec.js (+docs/ copy if present),
+  tests/test_codec.mjs, EVIDENCE.md. No active claim on codec files
+  found in EVIDENCE tail at claim time. HARD: standalone, zero
+  cross-project refs, no fake detection, no weakening existing pins
+  without measured justification, oracle RED first, presence/
+  efficacy/leak, music/email/Drive untouched.
+
+### Result 2026-12-17 ~06:40 CET codec pure-tone false positive FIXED
+- Cause measured: pure-tone flagged clusters were numerical-floor
+  ripples -165..-273 dB below global spectral peak (440 Hz stereo
+  11 clusters f0 187.5 stride 256 reproduced; 100 Hz, 6000, 12000,
+  220, 880@32k also detected pre-fix); codec fixture clusters sit
+  -26.9 dB rel peak. Local-MAD alone cannot reject a smooth floor.
+- Fix: flagged bin must be >= -96 dB rel global spectral peak
+  (16-bit LSB level, MIN_REL_PEAK_DB, stats.minRelPeakDb +
+  spectralPeakMag). Relative => scale-invariant (codec fixture
+  x0.01 still detected f0 5512.5 stride 8). Honest limit: artifacts
+  >96 dB below persistent peak not reported.
+- Oracle RED 38/46 (8 pure-tone/DC/leak FAILs) -> GREEN
+  tests/test_codec.mjs 46/46 exit 0: 10 pure tones (55-12000 Hz,
+  0.5-4 s, mono/stereo, 32/44.1/48 kHz) not detected, 440 Hz zero
+  clusters, DC+tone and tone+1e-7 noise not detected, codec fixture
+  + notch/comb/phase pins unchanged. Codec amp sweep: detected at
+  amp 0.0005 (~-60 dB rel), amp 0.0001 masked by fixture noise
+  floor (~-64 dB neighbours), not by the -96 floor.
+- Neighbours: repair 32/32, scan_worker 20/20, lag_queue 41/41.
+  docs/flowdaw-codec.js identical copy. Zero cross-project refs.
+- Reds: in-band harmonic partial series (6000/12000/18000) still
+  detected f0 6000 stride 8 — inherent ambiguity vs codec series,
+  not claimed solved. Browser/audible UNVERIFIED, Manager PC
+  retest deciding (scan a pure tone / sparse intro: no detection).
