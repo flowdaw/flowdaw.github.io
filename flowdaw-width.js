@@ -94,16 +94,45 @@
   function measure(left, right) {
     if (!left || !right || left.length !== right.length || left.length === 0) throw new Error('width.measure: bad channels');
     var n = left.length, sl = 0, sr2 = 0, slr = 0, mono = 0, side = 0;
+    // Prescale extreme finite magnitudes: raw squares overflow to
+    // NaN/Inf near 1e200 (and underflow to corr=0 near 1e-200), a fake
+    // meter. Normal audio range is untouched (bit-identical path).
+    var maxAbs = 0, maxL = 0, maxR = 0;
+    for (var q = 0; q < n; q++) {
+      var al = Number.isFinite(left[q]) ? Math.abs(left[q]) : 0;
+      var ar = Number.isFinite(right[q]) ? Math.abs(right[q]) : 0;
+      if (al > maxL) maxL = al;
+      if (ar > maxR) maxR = ar;
+    }
+    maxAbs = Math.max(maxL, maxR);
+    var scale = (maxAbs > 1e70 || (maxAbs > 0 && maxAbs < 1e-70)) ? maxAbs : 1;
     for (var i = 0; i < n; i++) {
-      var l = Number.isFinite(left[i]) ? left[i] : 0, r = Number.isFinite(right[i]) ? right[i] : 0;
+      var l = (Number.isFinite(left[i]) ? left[i] : 0) / scale;
+      var r = (Number.isFinite(right[i]) ? right[i] : 0) / scale;
       sl += l * l; sr2 += r * r; slr += l * r;
       var m = (l + r) / 2, s = (l - r) / 2; mono += m * m; side += s * s;
     }
     var denom = Math.sqrt(sl * sr2);
+    var correlation = denom > 0 ? slr / denom : 0;
+    // Mixed magnitudes: global prescale underflows the smaller channel
+    // (corr collapses to 0 at ratio >=1e170, exceeds 1 near 1e155).
+    // Recompute correlation with per-channel scales; RMS fields are
+    // dominated by the larger channel and already correct.
+    if (maxL > 0 && maxR > 0 && (maxL / maxR > 1e70 || maxR / maxL > 1e70)) {
+      var cl = 0, cr = 0, clr = 0;
+      for (var k = 0; k < n; k++) {
+        var nl = (Number.isFinite(left[k]) ? left[k] : 0) / maxL;
+        var nr = (Number.isFinite(right[k]) ? right[k] : 0) / maxR;
+        cl += nl * nl; cr += nr * nr; clr += nl * nr;
+      }
+      var cd = Math.sqrt(cl * cr);
+      correlation = cd > 0 ? clr / cd : 0;
+    }
+    correlation = Math.max(-1, Math.min(1, correlation));
     return {
-      correlation: denom > 0 ? slr / denom : 0,
-      monoRms: Math.sqrt(mono / n), sideRms: Math.sqrt(side / n),
-      stereoRms: Math.sqrt((sl + sr2) / (2 * n))
+      correlation: correlation,
+      monoRms: Math.sqrt(mono / n) * scale, sideRms: Math.sqrt(side / n) * scale,
+      stereoRms: Math.sqrt((sl + sr2) / (2 * n)) * scale
     };
   }
   root.FlowDAWWidth = { microDetune: microDetune, shimmer: shimmer, measure: measure, GRAIN: GRAIN };

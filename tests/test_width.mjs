@@ -59,5 +59,23 @@ ok('api present', !!W && typeof W.microDetune==='function' && typeof W.shimmer==
   ok('measure identical corr=1', Math.abs(W.measure(x,x).correlation-1)<1e-6);
   ok('measure inverted corr=-1', Math.abs(W.measure(x,inv).correlation+1)<1e-6);
   ok('measure silence corr=0', W.measure(new Float32Array(8),new Float32Array(8)).correlation===0); }
+// hostile scale: measure must stay finite + scale-invariant at extreme
+// finite magnitudes (overflow NaN/Inf and underflow corr=0 are fake meters)
+{ for (const a of [1e100,1e200,1e308,1e-200,1e-300]) {
+    const m=W.measure(new Float64Array([a,a,-a]),new Float64Array([a,-a,a]));
+    ok('measure finite at '+a, [m.correlation,m.monoRms,m.sideRms,m.stereoRms].every(Number.isFinite), JSON.stringify(m));
+    ok('measure corr scale-invariant at '+a, Math.abs(m.correlation+1/3)<1e-12, String(m.correlation));
+    ok('measure stereoRms scale-invariant at '+a, Math.abs(m.stereoRms/a-1)<1e-12, String(m.stereoRms/a)); }
+  const inv=W.measure(new Float64Array([1e200,-1e200]),new Float64Array([-1e200,1e200]));
+  ok('measure antiphase extreme corr=-1 mono=0', Math.abs(inv.correlation+1)<1e-12 && inv.monoRms===0, JSON.stringify(inv)); }
+// hostile mixed magnitudes: proportional channels corr=1 even when one
+// channel dwarfs the other (global prescale alone underflows the small
+// channel: corr>1 at 1e155 ratio, corr=0 at 1e170 — verifier-found)
+{ for (const [a,b] of [[1e155,1],[1e170,1],[1e200,1],[1e200,1e-200],[1e-200,1e200],[1e70,1e-100],[1,1e-170]]) {
+    const m=W.measure(new Float64Array([a,-a,a]),new Float64Array([b,-b,b]));
+    ok('measure mixed corr=1 '+a+'/'+b, Math.abs(m.correlation-1)<1e-12, String(m.correlation));
+    ok('measure mixed finite '+a+'/'+b, [m.correlation,m.monoRms,m.sideRms,m.stereoRms].every(Number.isFinite), JSON.stringify(m)); }
+  const anti=W.measure(new Float64Array([1e200,-1e200]),new Float64Array([-1,1]));
+  ok('measure mixed antiphase corr=-1', Math.abs(anti.correlation+1)<1e-12, String(anti.correlation)); }
 console.log(`TOTAL ${pass} PASS, ${fail} FAIL`);
 process.exit(fail?1:0);

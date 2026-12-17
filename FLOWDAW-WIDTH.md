@@ -53,3 +53,19 @@ docs copy byte-identical. Oracle `tests/test_width.mjs`.
   beyond measured correlation/mono/side numbers. Audibility: Manager
   PC retest is deciding proof.
 - UI wiring done as contracted (section 11, web-8).
+
+## measure() extreme-scale fix (2026-12-17 ~14:00 CET)
+- Defect measured: measure() raw squares overflowed — finite 1e200
+  channels returned correlation NaN, RMS Infinity; 1e100 correlation
+  collapsed to 0; 1e-200 underflowed to correlation/RMS 0. Fake meter.
+- Fix: prescale by maxAbs only outside [1e-70, 1e70]; RMS rescaled,
+  correlation scale-invariant. Normal audio path bit-identical
+  (verified vs pre-fix backup). Oracle RED 12 FAIL -> GREEN
+  tests/test_width.mjs 37/37 (1e100/1e200/1e308/1e-200/1e-300,
+  antiphase 1e200 corr=-1 mono=0).
+- Independent verifier FAIL (fix-no-code): mixed magnitudes — global
+  prescale underflowed smaller channel, corr 1.0000000000000016 at
+  ratio 1e155, corr 0 at >=1e170. Fixed: per-channel correlation
+  recompute when channel-max ratio >1e70, correlation clamped [-1,1].
+  Oracle RED 6 FAIL -> GREEN 52/52; normal audio 500-case bit-identical
+  vs pre-fix backup. Stress audit neighbour 48/48.

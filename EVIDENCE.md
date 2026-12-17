@@ -783,3 +783,75 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   detected f0 6000 stride 8 — inherent ambiguity vs codec series,
   not claimed solved. Browser/audible UNVERIFIED, Manager PC
   retest deciding (scan a pure tone / sparse intro: no detection).
+
+## Verify-master worker queue (2026-12-17 ~08:56 CET, lag-queue red)
+- Before: measured gate ran sync on main thread (~0.7-1.4 s under load,
+  yielding only before it); copy honestly labelled main-thread.
+- Fix: worker job verifyMaster=FlowDAWVerifyMaster.verifyMaster;
+  worker module list 18->19 (validation loads first). A function
+  cannot cross postMessage, so verify-master resolves validation as:
+  opts.validation when key present (explicit null = fail-closed,
+  existing pin unchanged), else FlowDAWValidation global of its
+  loading scope (worker self / page). Handler routes via runHeavy,
+  identical sync fallback in applyFallbacks, "verify" added to
+  APPLY_LOCK_IDS (no source/output swap mid-gate) + identity
+  recheck after await; cancel/fault = FAIL named "master not
+  verified", never fake PASS. Stale main-thread copy corrected.
+- Oracle tests/test_verify_worker.mjs RED (job unregistered) ->
+  15/15: registration/order/source, handler routing, direct call
+  only in fallback map, lock, wire-shaped pack/unpack call identical
+  JSON to direct call (WARN 7/8, LUFS -14.66 fixture), explicit-null
+  and no-global fail-closed, input unmutated. Neighbours:
+  verify_master ALL PASS, worker_queue 79/79 (stale module pin
+  18->19), lag_queue 41/41, scan_worker 20/20, codec 46/46.
+  Zero cross-project refs in touched files; docs copies identical.
+- Reds: translation/osc previews still sync; browser worker
+  no-freeze UNVERIFIED, Manager PC retest deciding (Run verify
+  master on long file: page responsive, result labelled run #).
+
+## CLAIM 2026-12-17 ~13:58 CET test-all controls audit (Manager 13:56)
+- Files claimed: tests/test_all_controls_audit.mjs (new), EVIDENCE.md append.
+  Fix slice only if oracle RED proves fault (then claim that module+docs copy).
+- Scope: run all suites, live read-back, AUTO+Verify synthetic, enumerate
+  every reachable control presence/efficacy/leak. No cross-project refs.
+- Fix claim (oracle RED 6): index.html + docs/index.html (lock bridge +
+  verify/process/download/validate whole-handler lock). Verifier note
+  docs 34,418B NOT reproduced: root=docs=156,724B identical, AUTO/Verify
+  present in both; real mismatch = local verify-worker slice ahead of live.
+
+### Result 2026-12-17 ~14:10 CET test-all + simultaneous-lock fix
+- Suites: 40 node tests/*.mjs parallel-4 timeout240: 39 exit 0
+  (auto_optimal 20, verify_master ALL, verify_worker 15/15, codec 46,
+  mixer 83, piano 107, sequencer 73, worker_queue 79, lag 41, ...);
+  test_web TIMEOUT-INCOMPLETE exit124 at 240 s under parallel load,
+  32 PASS 0 FAIL in log at kill — NOT claimed PASS. Python 10/10 exit 0.
+- Controls: 173 static (74 button/86 input/13 select), 165 ids, 0 dup,
+  0 dead $() lookups, 0 unreferenced (loop/data-attr wiring counted),
+  31 script modules on disk. Root index = docs/index byte-identical;
+  all 33 module docs copies identical. Verifier docs-34,418B claim not
+  reproduced (156,724B both, AUTO/Verify present).
+- AUTO->Verify synthetic 1 s stereo 48k: LUFS -17.96 -> -14.00,
+  TP -6.38 dBTP, score 13.273 -> 0.004, tiers [0]-[7] in order,
+  A/B gain +3.96 exact, cancel token rejects, Verify on AUTO output
+  PASS 8/8 LUFS -14.00 TP -6.38. Oracle test_all_controls_audit.mjs
+  RED 6 -> GREEN 32/32 exit 0.
+- Fault fixed: verify/process/download/validate yielded before the
+  apply lock engaged (only own button disabled; verify re-enabled
+  itself unconditionally) — AUTO could interleave/swap output
+  mid-handler. Fix: window.__flowdawWithApplyLock bridge; whole
+  handlers wrapped in lock before first await; verify re-enable only
+  in labelled no-lock fallback; download state resynced after lock.
+  Neighbours after fix: verify_worker 15/15, lag 41/41,
+  worker_queue 79/79, browser_defects 9/9. Inline script node --check OK.
+- Live before push: index 156,724B (verify-worker commit 5418618,
+  pushed 13:56 CET by parallel track) vs local 157,807B; all modules
+  identical except flowdaw-width.js (active parallel slice 14:05 CET,
+  NOT touched/pushed here). Push of this slice + live cmp below/after.
+- Reds: test_web timeout-incomplete; AUTO 1 s audio ~10.7 s Node under
+  load (worker keeps UI alive, perf red); house score != ears;
+  audible/no-freeze = Manager PC retest (Ctrl+F5, AUTO then Verify,
+  try clicking Verify during AUTO: must stay locked).
+- Push attempt ~14:10-14:40 CET: approval card TIMED OUT
+  (approval_expired), action NOT performed, not retried. Local slice
+  ready: index/docs 157,807B sha256 c63ac2ea..., oracle 32/32.
+  Live still 156,724B pre-fix. Needs Manager approval re-run.

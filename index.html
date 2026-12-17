@@ -641,7 +641,9 @@ $("spaceWet").addEventListener("input",e=>{$("spaceWetVal").textContent=Math.rou
 $("cancel").addEventListener("click",()=>{cancelFlag=true;log("Cancel requested","warn");});
 
 $("process").addEventListener("click",async()=>{
-  if(!srcBuf)return;
+  if(!srcBuf||$("process").disabled)return;
+  const lock=window.__flowdawWithApplyLock;
+  const body=async()=>{
   cancelFlag=false;
   const buf=srcBuf; /* S1: capture source; upload/demo mid-process must not swap it */
   const gainDb=Number($("gain").value);
@@ -749,7 +751,10 @@ $("process").addEventListener("click",async()=>{
       return;
     }
   }catch(err){log("ERROR processing: "+err.message,"bad");}
-  prog.hidden=true;$("process").disabled=false;$("cancel").disabled=true;});
+  prog.hidden=true;$("process").disabled=false;$("cancel").disabled=true;};
+  if(lock)await lock(body);
+  else{log("Apply lock bridge unavailable — Process runs unlocked, simultaneous renders not locked (named fault)","warn");await body();}
+});
 
 function playBuffer(buf){stopPlay();const c=ctx();c.resume();
   const s=c.createBufferSource();s.buffer=buf;s.connect(c.destination);
@@ -767,7 +772,9 @@ $("playOut").addEventListener("click",()=>{
 
 let exportOverrideArmed=false;
 $("download").addEventListener("click",async()=>{
-  if(!outChannels)return;
+  if(!outChannels||$("download").disabled)return;
+  const lock=window.__flowdawWithApplyLock;
+  const body=async()=>{
   const chans=outChannels,sr=outSr; /* capture: settings/source may change while encoding */
   /* Validation gate: FAIL blocks first click, second click is a labelled
      override. WARN exports but is logged as listen-required. Validation
@@ -801,12 +808,18 @@ $("download").addEventListener("click",async()=>{
   a.href=URL.createObjectURL(blob);a.download="flowdaw-processed.wav";
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-  log("Downloaded flowdaw-processed.wav ("+blob.size+" bytes, 16-bit TPDF)","ok");});
+  log("Downloaded flowdaw-processed.wav ("+blob.size+" bytes, 16-bit TPDF)","ok");};
+  if(lock)await lock(body);
+  else{log("Apply lock bridge unavailable — Download runs unlocked, simultaneous renders not locked (named fault)","warn");await body();}
+  $("download").disabled=!outChannels;});
 
 let verifyRunCount=0;
 $("verify").addEventListener("click",async()=>{
   const btn=$("verify");if(btn.disabled)return;
-  btn.disabled=true;btn.textContent="Verifying master…";
+  const lock=window.__flowdawWithApplyLock;
+  const body=async()=>{
+  if(!lock)btn.disabled=true;
+  btn.textContent="Verifying master…";
   $("verifyResult").textContent="Running…";
   const yieldUi=()=>new Promise(r=>setTimeout(r,0));await yieldUi();
   const checks=[];const sr=48000;
@@ -878,7 +891,11 @@ $("verify").addEventListener("click",async()=>{
   el.className=r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad";
   if(out)out.innerHTML=r.checks.map(c=>"<div>"+(c.status==="PASS"?"✓":c.status==="WARN"?"⚠":"✗")+
     " <b>"+c.id+"</b> "+c.status+" — "+c.detail+"</div>").join("");
-  btn.disabled=false;btn.textContent="Run verify master";});
+  if(!lock)btn.disabled=false;
+  btn.textContent="Run verify master";};
+  if(lock)await lock(body);
+  else{log("Apply lock bridge unavailable — Verify runs unlocked, simultaneous renders not locked (named fault)","warn");await body();}
+});
 
 
 /* ===== FlowDAW S1 transport + S2 timeline + S3 tracks ===== */
@@ -1328,9 +1345,11 @@ renderMixer();renderPiano();renderSequencer();
        " dB, corr "+(r.metrics.correlation===null?"—":r.metrics.correlation.toFixed(3)),
        r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad");
   };
-  if(boot){const done=await boot.safeLazy(run,null,"validation");
+  const lock=window.__flowdawWithApplyLock;
+  const runLocked=async()=>lock?lock(run):run();
+  if(boot){const done=await boot.safeLazy(runLocked,null,"validation");
     if(done===null){res.textContent="Validation failed — fault recorded";window.updateSafeBootHeader();}}
-  else run();
+  else runLocked();
  });
 })();
 
@@ -1415,6 +1434,7 @@ renderMixer();renderPiano();renderSequencer();
      return r;}finally{if(cancelPoll)clearInterval(cancelPoll);applyTokens.delete(token);}
    });}
  window.__flowdawRunJob=runJob; /* bridge for Process/Download/Validate handlers */
+ window.__flowdawWithApplyLock=withApplyLock; /* whole-handler lock bridge: verify/process/download engage before first await so AUTO cannot interleave */
  if($("queueCancel"))$("queueCancel").addEventListener("click",()=>{if(applyTokens.size){applyTokens.forEach(t=>t.cancel());log("Queued Apply cancel requested","warn");}else log("Queued Apply: nothing running","warn");});
  function srcChans(){if(!srcBuf)return null;const c=[];
    for(let i=0;i<srcBuf.numberOfChannels;i++)c.push(srcBuf.getChannelData(i));
