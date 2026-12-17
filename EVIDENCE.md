@@ -115,3 +115,13 @@ worklet test blocked on Mac) and implemented as
   calibrated on reference masters; residual null ≠ PEAQ/ViSQOL.
 - Live read-back recorded in follow-up after push; until then
   "live" UNVERIFIED. Manager PC retest deciding for audible playback.
+
+### Follow-up 2026-12-17 ~01:22 CET — pushed + live read-back
+- First push rejected "Reference cannot be updated" (concurrent
+  writers moved main during approval; nothing landed, live still
+  base hash — verified before retry). Retry pushed commit
+  `62e2b68ae46e85b05ded213e8823c6fd7daa2a12` (8 paths).
+- Live https://flowdaw.github.io/ after Pages lag (~45 s): 56,019 B
+  sha256 `c0b30894…247f`, `cmp` vs local IDENTICAL.
+  Live `flowdaw-validation.js` 21,615 B `a79ec922…8334` IDENTICAL.
+- Manager PC retest remains deciding proof for audible playback.
