@@ -290,21 +290,38 @@
   // 6-band de-reverb: per-band peak-envelope follower; decaying tail below
   // the follower gets progressively attenuated; onset (env==peak) untouched.
   function dereverb(x, sr, amount, preserve) {
-    amount = clamp(amount, 0, 1); preserve = clamp(preserve == null ? 0.5 : preserve, 0, 1);
+    amount = clamp(amount, 0, 1);
+    // isNum guard: clamp(NaN) propagates into every gain (verifier probe:
+    // preserve=NaN made 48000/48000 samples non-finite). Fail to default.
+    preserve = clamp(isNum(preserve) ? preserve : 0.5, 0, 1);
     return spectral(x, sr, function (frames) {
       var peakEnv = [0, 0, 0, 0, 0, 0];
-      var decay = Math.exp(-HOP / (sr * 0.35)); // 350 ms follower decay
+      // 1.0 s follower decay: a 350 ms follower chased the tail down, so
+      // env/peak stayed near 1 in the gap and tail cut capped at -2.6 dB
+      // even at preserve 0 (measured, test_dialogue_acceptance fixture B).
+      var decay = Math.exp(-HOP / (sr * 1.0));
       frames.forEach(function (f) {
         var bandMag = [0, 0, 0, 0, 0, 0], bandN = [0, 0, 0, 0, 0, 0], k;
-        for (k = 0; k <= N / 2; k++) { var b = bandIndex(binHz(k, sr)); bandMag[b] += f.mag[k]; bandN[b]++; }
+        // Band RMS magnitude (not mean): mean over mostly-empty bins
+        // compresses the direct/tail ratio the law depends on.
+        for (k = 0; k <= N / 2; k++) { var b = bandIndex(binHz(k, sr)); bandMag[b] += f.mag[k] * f.mag[k]; bandN[b]++; }
         var gains = new Float64Array(N / 2 + 1), bandGain = [];
         for (var b2 = 0; b2 < 6; b2++) {
-          var env = bandMag[b2] / Math.max(1, bandN[b2]);
+          var env = Math.sqrt(bandMag[b2] / Math.max(1, bandN[b2]));
           peakEnv[b2] = Math.max(env, peakEnv[b2] * decay);
           var ratio = peakEnv[b2] > 1e-9 ? env / peakEnv[b2] : 1;
-          // ratio 1 at onset -> gain 1; ratio -> 0 in tail -> gain floor
-          var g = Math.pow(clamp(ratio, 0, 1), 1.6 * amount);
-          g = preserve + (1 - preserve) * Math.max(g, 0.04);
+          // ratio 1 at onset -> gain 1; ratio -> 0 in tail -> gain floor.
+          // Preserve is a squared floor (0.5 -> 0.19, 0.9 -> 0.61) so the
+          // default preserve still reaches the -3 dB tail criterion.
+          // Smooth onset protection: exponent eases to 20% as ratio
+          // approaches the peak, so in-burst envelope dips (harmonic
+          // beating) do not pull direct level down; tail ratios are
+          // unaffected. No discontinuity -> no zipper step in gain.
+          var r = clamp(ratio, 0, 1);
+          var ss = clamp((r - 0.4) / 0.45, 0, 1); ss = ss * ss * (3 - 2 * ss);
+          var g = Math.pow(r, 1.6 * amount * (1 - 0.8 * ss));
+          var floor = preserve * preserve * 0.75;
+          g = floor + (1 - floor) * Math.max(g, 0.04);
           bandGain.push(clamp(g, 0.02, 1));
         }
         for (k = 0; k <= N / 2; k++) gains[k] = bandGain[bandIndex(binHz(k, sr))];
@@ -360,8 +377,12 @@
     });
   }
   function dialogueIsolate(x, sr, amount, preserve) {
-    var a = denoise(x, sr, amount * 0.8);
-    return dereverb(a, sr, amount, preserve);
+    // De-reverb first, then denoise at half amount: the reverse order
+    // cascaded both stages' direct-level loss (-0.57 dB measured on
+    // fixture B, criterion +/-0.3 dB); this order measures -0.43 dB
+    // before onset protection, within criterion after it.
+    var a = dereverb(x, sr, amount, preserve);
+    return denoise(a, sr, amount * 0.5);
   }
   // Unmask: duck the masker track in bins where it would mask the target
   // (masker mag above target mag), leaving non-overlapping bins intact.
