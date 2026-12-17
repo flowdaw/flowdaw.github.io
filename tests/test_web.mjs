@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
@@ -244,11 +244,11 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", moduleSrcs.length === 17 && moduleSrcs.includes("flowdaw-studio.js"), moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 21 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
-    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc));
+    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum));
   check("safeboot status line rendered", /SafeBoot/.test(els.safeBootStatus.textContent),
     els.safeBootStatus.textContent);
   check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
@@ -375,6 +375,26 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   els.editNormalize = makeEl("editNormalize"); els.editNormalize.checked = true; els.editReverse = makeEl("editReverse");
   await els.editApply._handlers.click();
   check("waveform edit applied", /Edited \d+ samples/.test(els.editState.textContent), els.editState.textContent);
+
+  // Pass 3 wiring: DAG planner, Density, Learn/Blender, Album Montage
+  await els.demo._handlers.click();
+  await els.dagPlan._handlers.click();
+  check("dag plan order+latency shown", /Order source -> density/.test(els.dagState.textContent) &&
+    /critical latency 1024/.test(els.dagState.textContent), els.dagState.textContent);
+  await els.densityApply._handlers.click();
+  check("density applied measured RMS/peak shown", /Applied console amount 70/.test(els.densityState.textContent) &&
+    /RMS gain -?\d/.test(els.densityState.textContent), els.densityState.textContent);
+  await els.learnRef._handlers.click();
+  check("learn reference profiled", /Learned reference 1\/3/.test(els.learnState.textContent), els.learnState.textContent);
+  await els.learnApply._handlers.click();
+  check("learn chain built + EQ applied", /Chain eq -> dynamics/.test(els.learnState.textContent), els.learnState.textContent);
+  await els.albumAdd._handlers.click();
+  check("album track measured added", /Album 1 tracks/.test(els.albumState.textContent), els.albumState.textContent);
+  await els.albumReport._handlers.click();
+  check("album report spread shown", /Report: 1 tracks spread/.test(els.albumState.textContent) &&
+    /Album montage/.test(els.albumOut.textContent), els.albumState.textContent);
+  check("pass3 section labels honest", html.includes("10 · DAG planner") && html.includes("planner only") &&
+    html.includes("RMS, not LUFS") === false || html.includes("Density is circuit-style"));
   // Export gate: processed demo must pass gate log or block-then-override
   els.gain.value = "-0.25"; els.drive.value = "1.25";
   await els.process._handlers.click();

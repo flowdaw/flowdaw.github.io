@@ -86,7 +86,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-6</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-7</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -224,7 +224,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <button id="oscPlay" type="button">▶ Play oscillator 1 s</button>
 <span class="small" id="oscState" aria-live="polite"></span>
 </div>
-<p class="small">Meters above are peak/RMS/clip counts from real samples. Spectral limiter, tri-engine reverb, grab EQ, layers, repair and studio tools are wired in sections 7-9 below.</p>
+<p class="small">Meters above are peak/RMS/clip counts from real samples. Spectral limiter, tri-engine reverb, grab EQ, layers, repair and studio tools are wired in sections 7-9; DAG planner, Density saturation, Learn/Target Blender and Album Montage in section 10.</p>
 </section>
 
 <section class="card" aria-label="Spectral limiter and tri-engine reverb">
@@ -298,6 +298,32 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <span class="small" id="editState" aria-live="polite"></span></div>
 </section>
 
+
+<section class="card" aria-label="DAG density learn album">
+<h2 style="margin-top:0">10 · DAG planner + Density + Learn/Target Blender + Album Montage</h2>
+<p class="small">DAG planner validates a JSON routing graph (cycles/unknown inputs fail closed) and shows execution order, layers and critical-path latency — planner only, it renders no audio itself. Density is circuit-style saturation (console/tube/tape voicings) with declared peak-match makeup: RMS gain and peak delta are measured, not promised. Learn profiles the loaded audio (8-band shape, crest, correlation, vocal-band ratio); Target Blender blends 1-3 learned references into an editable chain and applies its EQ. Album Montage collects measured tracks and reports reversible gains to target LUFS under a true-peak ceiling.</p>
+<div class="row">
+<button id="dagPlan" class="primary" type="button">Plan default DAG chain</button>
+<span class="small" id="dagState" aria-live="polite">Not planned yet</span></div>
+<div class="row" style="margin-top:10px">
+<label class="ctl">Density amount<input id="densityAmt" type="number" min="0" max="100" step="5" value="70"></label>
+<label class="ctl">Voicing<select id="densityVoicing"><option value="console">Console</option><option value="tube">Tube</option><option value="tape">Tape</option></select></label>
+<button id="densityApply" class="primary" type="button">Apply Density</button>
+<span class="small" id="densityState" aria-live="polite">Not applied yet</span></div>
+<div class="row" style="margin-top:10px">
+<button id="learnRef" class="primary" type="button">Learn current as reference</button>
+<label class="ctl">Blend amount %<input id="learnAmt" type="number" min="0" max="100" step="5" value="100"></label>
+<button id="learnApply" type="button">Build chain + apply EQ</button>
+<span class="small" id="learnState" aria-live="polite">No references learned yet (1-3)</span></div>
+<div class="row" style="margin-top:10px">
+<button id="albumAdd" class="primary" type="button">Add current to album</button>
+<label class="ctl">Target LUFS<input id="albumTarget" type="number" min="-24" max="-6" step="0.5" value="-14"></label>
+<button id="albumReport" type="button">Album loudness report</button>
+<button id="albumClear" type="button">Clear album</button>
+<span class="small" id="albumState" aria-live="polite">Album empty</span></div>
+<div id="albumOut" class="small" style="margin-top:8px;white-space:pre-wrap"></div>
+</section>
+
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
@@ -337,6 +363,10 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-layers.js"></script>
 <script src="flowdaw-repair.js"></script>
 <script src="flowdaw-studio.js"></script>
+<script src="flowdaw-dag.js"></script>
+<script src="flowdaw-density.js"></script>
+<script src="flowdaw-learn.js"></script>
+<script src="flowdaw-album.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -1213,6 +1243,88 @@ renderMixer();renderPiano();renderSequencer();
    $("editState").textContent="Edited "+rs[0].samples.length+" samples, peak "+rs[0].peak.toFixed(3)+
      ", normalize gain "+rs[0].normalizeGainDb.toFixed(2)+" dB";
    log("Waveform edit "+rs[0].samples.length+" samples","ok");
+ }));
+
+ /* Pass 3: DAG planner, Density, Learn/Target Blender, Album Montage */
+ if($("dagPlan"))$("dagPlan").addEventListener("click",safe("dag",()=>{
+   if(typeof FlowDAWDag==="undefined")throw new Error("dag module missing");
+   const graph={version:"1",nodes:[
+     {id:"source",type:"Source",inputs:[],params:{latencySamples:0}},
+     {id:"density",type:"Density",inputs:["source"],params:{latencySamples:0}},
+     {id:"learnEq",type:"LearnEq",inputs:["density"],params:{latencySamples:0}},
+     {id:"spectral",type:"SpectralLimiter",inputs:["learnEq"],params:{latencySamples:1024}},
+     {id:"albumGain",type:"AlbumGain",inputs:["spectral"],params:{latencySamples:0}},
+     {id:"out",type:"Out",inputs:["albumGain"],params:{latencySamples:0}}]};
+   const r=FlowDAWDag.planDag(graph);
+   if(!r.ok){$("dagState").textContent="DAG rejected: "+r.errors.join("; ");log("DAG rejected "+r.errors.join(";"),"bad");return;}
+   $("dagState").textContent="Order "+r.order.join(" -> ")+" · layers "+r.layers.length+
+     " · critical latency "+r.criticalLatencySamples+" samples (planner only, renders no audio)";
+   log("DAG plan "+r.order.join(">")+" criticalLatency "+r.criticalLatencySamples,"ok");
+ }));
+ if($("densityApply"))$("densityApply").addEventListener("click",safe("density",()=>{
+   if(typeof FlowDAWDensity==="undefined")throw new Error("density module missing");
+   const base=baseChans();if(!base){$("densityState").textContent="Load audio first";return;}
+   const r=FlowDAWDensity.process(base.chans.map(c=>Float64Array.from(c)),base.sr,
+     {amount:Number($("densityAmt").value),voicing:$("densityVoicing").value});
+   if(!r.applied){$("densityState").textContent="Density fail-closed / amount 0 dry";return;}
+   setOut(r.channels,base.sr,"Density "+r.stats.voicing);
+   $("densityState").textContent="Applied "+r.stats.voicing+" amount "+r.stats.amount+
+     " · measured RMS gain "+r.stats.rmsGainDb.toFixed(2)+" dB · peak delta "+
+     r.stats.peakDeltaDb.toFixed(2)+" dB · makeup "+r.stats.makeupDb.toFixed(2)+" dB";
+   log("Density "+r.stats.voicing+" rmsGain "+r.stats.rmsGainDb.toFixed(2)+"dB peakDelta "+r.stats.peakDeltaDb.toFixed(2)+"dB","ok");
+ }));
+ let learnRefs=[],learnChain=null;
+ if($("learnRef"))$("learnRef").addEventListener("click",safe("learn",()=>{
+   if(typeof FlowDAWLearn==="undefined")throw new Error("learn module missing");
+   const base=baseChans();if(!base){$("learnState").textContent="Load audio first";return;}
+   const prof=FlowDAWLearn.profile(base.chans.map(c=>Float64Array.from(c)),base.sr);
+   if(!prof){$("learnState").textContent="Profile fail-closed (silence/too short)";return;}
+   if(learnRefs.length>=3)learnRefs.shift();
+   learnRefs.push(prof);
+   $("learnState").textContent="Learned reference "+learnRefs.length+"/3 · crest "+prof.crestDb.toFixed(1)+
+     " dB · corr "+(prof.correlation===null?"—":prof.correlation.toFixed(2))+
+     " · vocal-band "+prof.vocalRatioDb.toFixed(1)+" dB · RMS "+prof.rmsDb.toFixed(1)+" dB (RMS, not LUFS)";
+   log("Learn reference "+learnRefs.length+" crest "+prof.crestDb.toFixed(2),"ok");
+ }));
+ if($("learnApply"))$("learnApply").addEventListener("click",safe("learn",()=>{
+   const base=baseChans();if(!base){$("learnState").textContent="Load audio first";return;}
+   if(!learnRefs.length){$("learnState").textContent="Learn a reference first";return;}
+   const src=FlowDAWLearn.profile(base.chans.map(c=>Float64Array.from(c)),base.sr);
+   const target=FlowDAWLearn.blendProfiles(learnRefs.map(p=>({profile:p,weight:1})));
+   if(!src||!target){$("learnState").textContent="Learn fail-closed";return;}
+   learnChain=FlowDAWLearn.buildChain(src,target,{amount:Number($("learnAmt").value)/100});
+   setOut(FlowDAWLearn.applyEq(base.chans.map(c=>Float64Array.from(c)),base.sr,learnChain.eqBands),base.sr,"Learn EQ");
+   $("learnState").textContent="Chain "+learnChain.steps.map(x=>x.type).join(" -> ")+
+     " · EQ "+learnChain.eqBands.map(b=>Math.round(b.freq)+"Hz "+b.gainDb.toFixed(1)+"dB").join(", ")+
+     " · dynamics thr "+learnChain.dynamics.thresholdDb.toFixed(1)+" ratio "+learnChain.dynamics.ratio.toFixed(1)+
+     " (editable chain object; EQ applied, dynamics/width shown not rendered)";
+   log("Learn chain built refs "+learnRefs.length+" EQ applied","ok");
+ }));
+ let albumTracks=[];
+ if($("albumAdd"))$("albumAdd").addEventListener("click",safe("album",()=>{
+   const base=baseChans();if(!base){$("albumState").textContent="Load audio first";return;}
+   if(typeof FlowDAWValidation==="undefined")throw new Error("validation module missing");
+   const chans=base.chans.map(c=>Float64Array.from(c));
+   const lufs=FlowDAWValidation.integratedLufs(chans,base.sr);
+   const tp=FlowDAWValidation.truePeakDb(chans,base.sr);
+   if(lufs===null||!isFinite(lufs)){$("albumState").textContent="LUFS unmeasurable (silence) — not added";return;}
+   albumTracks.push({name:"Track "+(albumTracks.length+1)+" ("+base.label+")",lufs:lufs,truePeakDb:tp,
+     durationSec:chans[0].length/base.sr});
+   $("albumState").textContent="Album "+albumTracks.length+" tracks · last "+lufs.toFixed(2)+" LUFS TP "+tp.toFixed(2)+" dBTP";
+   log("Album add track "+albumTracks.length+" lufs "+lufs.toFixed(2)+" tp "+tp.toFixed(2),"ok");
+ }));
+ if($("albumReport"))$("albumReport").addEventListener("click",safe("album",()=>{
+   if(typeof FlowDAWAlbum==="undefined")throw new Error("album module missing");
+   const r=FlowDAWAlbum.montage(albumTracks,{targetLufs:Number($("albumTarget").value),ceilingDbTp:-1});
+   if(!r){$("albumState").textContent="Album empty/invalid — add tracks first";return;}
+   $("albumOut").textContent=FlowDAWAlbum.reportText(r);
+   $("albumState").textContent="Report: "+r.report.trackCount+" tracks spread "+
+     r.report.spreadBeforeDb.toFixed(2)+" -> "+r.report.spreadAfterDb.toFixed(2)+" dB capped "+r.report.cappedCount+
+     " (gains reversible via inverseGainDb; report only, audio unchanged)";
+   log("Album report tracks "+r.report.trackCount+" capped "+r.report.cappedCount,"ok");
+ }));
+ if($("albumClear"))$("albumClear").addEventListener("click",safe("album",()=>{
+   albumTracks=[];$("albumOut").textContent="";$("albumState").textContent="Album empty";log("Album cleared","ok");
  }));
 
 })();
