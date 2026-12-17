@@ -893,3 +893,18 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
 - index/docs 188,255 B sha d01f0fe2; worker/docs 38,020 B sha 88aa91ef.
   Zero cross-project refs in touched files.
 - Reds: push/live read-back below; Manager PC retest deciding.
+
+## Listen delta worker queue (2026-12-17 21:24 CET)
+- Delta residual moved off main thread: worker job listenDelta=
+  FlowDAWListen.deltaReport, modules 21->22, handler async via runJob
+  + apply lock + stale-identity discard, identical labelled fallback.
+  Before sync 54/138/695 ms @10/30/180 s stereo; length-mismatch
+  crash (residual null -> playChans throw) fixed by common-length
+  delta with labelled truncation. Detail FLOWDAW-LAG-QUEUE.md.
+- Oracle tests/test_listen_worker.mjs RED -> 41/41 (incl verifier
+  getter/proxy blocker RED->GREEN); neighbours listen 33/33,
+  worker_queue 79/79, width 20/20, preview 52/52, lag 41/41,
+  test_web 134/134 exit 0. index/docs 189,498 B sha 1cfa1ee5;
+  worker/docs 38,125 B 56b94266; listen/docs 5,898 B 8ff2af51.
+  Zero cross-project refs in touched files.
+- Reds: push/live read-back below; Manager PC retest deciding.

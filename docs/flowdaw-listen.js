@@ -73,7 +73,41 @@
     for (var k = 0; k < a.length; k++) { var y = a[k] / peak; t += y * y; }
     return peak * Math.sqrt(t / a.length);
   }
-  var api = Object.freeze({ modeGains: modeGains, mixSample: mixSample, residual: residual, rms: rms });
+  // Whole-file delta for the worker queue: per-channel residual over the
+  // COMMON length (wet/dry may differ after Process/FINISH trims; legacy
+  // handler fed unequal lengths to residual -> null -> playChans crash).
+  // Dry channel clamped to last dry channel (mono dry, stereo wet), as the
+  // legacy handler did. Equal lengths = bit-identical to residual+rms.
+  // Hostile/empty -> null fail-closed, never a fake report.
+  function deltaReport(wetChans, dryChans, wetLatency) {
+    try {
+      if (!Array.isArray(wetChans) || !Array.isArray(dryChans)) return null;
+      if (wetChans.length === 0 || dryChans.length === 0) return null;
+      if (wetLatency === undefined) wetLatency = 0;
+      if (!fin(wetLatency) || wetLatency < 0) return null;
+      var chans = [], frames = -1;
+      for (var c = 0; c < wetChans.length; c++) {
+        var w = wetChans[c], d = dryChans[Math.min(c, dryChans.length - 1)];
+        if (!isSamples(w) || !isSamples(d)) return null;
+        var n = Math.min(w.length, d.length);
+        if (n === 0) return null;
+        if (frames === -1) frames = n; else if (n !== frames) n = Math.min(n, frames);
+        var wv = typeof w.subarray === "function" ? w.subarray(0, n) : w.slice(0, n);
+        var dv = typeof d.subarray === "function" ? d.subarray(0, n) : d.slice(0, n);
+        var r = residual(wv, dv, wetLatency);
+        if (r === null) return null;
+        chans.push(r);
+      }
+      // Channels may have differed: trim all to the shortest common length.
+      var common = chans[0].length;
+      for (var k = 1; k < chans.length; k++) common = Math.min(common, chans[k].length);
+      if (common === 0) return null;
+      for (var m = 0; m < chans.length; m++)
+        if (chans[m].length !== common) chans[m] = chans[m].subarray(0, common);
+      return { chans: chans, rms: rms(chans[0]), frames: common };
+    } catch (e) { return null; } // throwing getter/proxy: fail closed
+  }
+  var api = Object.freeze({ modeGains: modeGains, mixSample: mixSample, residual: residual, rms: rms, deltaReport: deltaReport });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.FlowDAWListen = api;
 })(typeof self !== "undefined" ? self : this);

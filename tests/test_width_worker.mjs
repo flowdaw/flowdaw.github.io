@@ -19,7 +19,7 @@ const Width=_ctx.FlowDAWWidth;
 const cfg = W.applyJobConfig('https://flowdaw.github.io/');
 ok(cfg.jobs.widthMeasure === 'FlowDAWWidth.measure', 'widthMeasure job registered');
 ok(cfg.modules.some(m => m.url.endsWith('/flowdaw-width.js')), 'worker already loads width module');
-ok(cfg.modules.length === 21, 'module count unchanged 21 (no new module)');
+ok(cfg.modules.length === 22, 'module count 22 (listen added by listen-delta slice)');
 ok(W.buildWorkerSource(cfg).includes('widthMeasure'), 'worker source carries widthMeasure');
 ok(idx.includes('runJob("widthMeasure"'), 'width handler routes measure via runJob');
 ok([...idx.matchAll(/FlowDAWWidth\.measure/g)].length === 1,

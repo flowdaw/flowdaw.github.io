@@ -357,7 +357,7 @@ const busy = ms => { const t = Date.now(); while (Date.now() - t < ms) { /* spin
 {
   const cfg = W.applyJobConfig("https://flowdaw.example/app/");
   check("applyJobConfig absolute module urls",
-    cfg.modules.length === 21 /* +translation/osc (preview-worker slice); was 19 +verify-master */ && cfg.modules.every(m => m.url.startsWith("https://flowdaw.example/app/flowdaw-")));
+    cfg.modules.length === 22 /* +listen (listen-delta-worker slice); was 21 +translation/osc */ && cfg.modules.every(m => m.url.startsWith("https://flowdaw.example/app/flowdaw-")));
   check("applyJobConfig builds valid worker source", W.buildWorkerSource(cfg).includes("FlowDAWFinish"));
   let code = null;
   try { W.applyJobConfig("file:///home/user/index.html"); } catch (e) { code = e.code; }

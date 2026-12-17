@@ -459,7 +459,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 
 <section class="card" aria-label="Realtime preview and worker queue">
 <h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
-<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews and width measure also queue in the worker.</p>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews, width measure and listen delta also queue in the worker.</p>
 <div class="row">
 <label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
 <label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
@@ -1759,7 +1759,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
     cannot interleave or swap source mid-job; Cancel stays live.
     Fallback map = the identical sync calls, labelled main-thread. */
  let applyRunner=null;const applyTokens=new Set();
- const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate","verify","transPlay","oscPlay"];
+ const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate","verify","transPlay","oscPlay","listenPlay"];
  let applyLockDepth=0,applyLockPrev=null;
  async function withApplyLock(fn){
    if(applyLockDepth===0){applyLockPrev={};
@@ -1794,6 +1794,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    verifyMaster:(...a)=>FlowDAWVerifyMaster.verifyMaster(...a),
    translation:(...a)=>FlowDAWTranslation.process(...a),
    oscPreview:(...a)=>FlowDAWOsc.renderPreview(...a),
+   listenDelta:(...a)=>FlowDAWListen.deltaReport(...a),
    repairAnalyze:(...a)=>FlowDAWRepair.analyze(...a)};
  async function runJob(name,args,fallback,opts){
    return withApplyLock(async()=>{
@@ -1867,19 +1868,34 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
      listenMode=mode;
      ["listenMaster","listenBypass","listenDelta"].forEach(x=>$(x).setAttribute("aria-pressed",x===id?"true":"false"));
      $("listenState").textContent="Listen mode: "+mode;});});
- if($("listenPlay"))$("listenPlay").addEventListener("click",safe("listen",()=>{
+ if($("listenPlay"))$("listenPlay").addEventListener("click",safe("listen",async()=>{
    if(typeof FlowDAWListen==="undefined")throw new Error("listen module missing");
    const src=srcChans();if(!src){log("Listen: load audio first","warn");return;}
    if(listenMode==="bypass"){playBuffer(srcBuf);log("Listen bypass: original","ok");return;}
    const wet=wetChans();
    if(!wet){log("Listen: process or Apply FINISH first for master/delta","warn");return;}
    if(listenMode==="master"){playChans(wet.chans,wet.sr);log("Listen master: "+wet.label,"ok");return;}
-   const chans=wet.chans.map((w,c)=>FlowDAWListen.residual(
-     Float64Array.from(w),Float64Array.from(src.chans[Math.min(c,src.chans.length-1)]),0));
-   const r=FlowDAWListen.rms(chans[0]);
-   playChans(chans,wet.sr);
-   $("listenState").textContent="Delta residual RMS "+r.toFixed(5)+" ("+wet.label+" − original)";
-   log("Listen delta: residual RMS "+r.toFixed(5),"ok");
+   /* Delta residual queues in the worker (whole file); no Float64
+      pre-copies (pack copies; fallback residual never mutates inputs).
+      Source/wet/mode identity rechecked after await: stale = discarded,
+      never played. Cancel/failure plays nothing. */
+   const srcAtStart=srcBuf,outAtStart=outChannels,finishAtStart=finishChans;
+   $("listenState").textContent="Rendering delta residual…";
+   let rep;
+   try{rep=await runJob("listenDelta",[wet.chans,src.chans,0],(...a)=>applyFallbacks.listenDelta(...a));}
+   catch(e){$("listenState").textContent=(e&&e.code==="FLOWDAW_CANCELLED")
+     ?"Listen delta cancelled — nothing played":"Listen delta failed — see error log";throw e;}
+   if(srcBuf!==srcAtStart||outChannels!==outAtStart||finishChans!==finishAtStart||listenMode!=="delta"){
+     $("listenState").textContent="Listen delta discarded — source changed while rendering";
+     log("Listen delta discarded: source changed while rendering","warn");return;}
+   if(!rep||!rep.chans||rep.frames===0){
+     $("listenState").textContent="Listen delta: no common audio to compare";
+     log("Listen delta: no common audio (empty/mismatched)","warn");return;}
+   playChans(rep.chans,wet.sr);
+   const trunc=rep.frames<wet.chans[0].length||rep.frames<src.chans[0].length
+     ?" · common "+rep.frames+" frames (lengths differed)":"";
+   $("listenState").textContent="Delta residual RMS "+rep.rms.toFixed(5)+" ("+wet.label+" − original)"+trunc;
+   log("Listen delta: residual RMS "+rep.rms.toFixed(5)+trunc,"ok");
  }));
 
  /* Codec scan + notch */

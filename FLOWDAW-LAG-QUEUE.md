@@ -128,3 +128,25 @@ VM under parallel load; absolute numbers inflated, ratios are the signal.
   reject setOutCalls=0, pre-cancelled fallback never runs).
 - Reds: browser no-freeze UNVERIFIED, Manager PC retest deciding
   (long-file Width Apply responsive, Cancel discards).
+
+## Listen delta worker queue (2026-12-17 21:24 CET, lag-queue red closed)
+- Before: delta (residual solo) ran synchronously on main thread with
+  Float64 pre-copies (Node measured 54 ms @10 s, 138 ms @30 s, 695 ms
+  @180 s stereo). Defect: wet/dry length mismatch -> residual null ->
+  rms NaN -> playChans([null]) crash.
+- Fix: pure FlowDAWListen.deltaReport(wetChans,dryChans,latency) —
+  per-channel residual over common length (truncation labelled with
+  frame count), mono-dry clamp, equal lengths bit-identical to legacy
+  residual+rms, hostile/empty/throwing-getter/revoked-proxy -> null
+  fail-closed. Worker job listenDelta, modules 21->22. Handler async
+  via runJob, identical labelled fallback, listenPlay in apply lock,
+  source/wet/mode identity rechecked after await (stale discarded,
+  never played), cancel/failure plays nothing, no Float64 pre-copies.
+- Oracle tests/test_listen_worker.mjs RED (job unregistered) -> 38/38,
+  verifier FAIL blocker (getter/proxy throw) -> 3 RED cases -> try/catch
+  fail-closed -> 41/41. Neighbours listen 33/33, worker_queue 79/79,
+  width 20/20, preview 52/52, lag 41/41, controls 32/32, test_web
+  134 PASS 0 FAIL exit 0 (stale script-tag pin 31->32 groove fixed).
+- Reds: browser no-freeze UNVERIFIED, Manager PC retest deciding
+  (long file, Listen delta responsive, Cancel discards, trimmed wet
+  shows common-frames label).

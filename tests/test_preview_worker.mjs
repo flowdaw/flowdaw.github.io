@@ -21,7 +21,7 @@ ok(cfg.jobs.translation === 'FlowDAWTranslation.process', 'translation job regis
 ok(cfg.jobs.oscPreview === 'FlowDAWOsc.renderPreview', 'oscPreview job registered');
 ok(cfg.modules.some(m => m.url.endsWith('/flowdaw-translation.js')), 'worker loads translation module');
 ok(cfg.modules.some(m => m.url.endsWith('/flowdaw-osc.js')), 'worker loads osc module');
-ok(cfg.modules.length === 21, 'worker module count 21 (was 19 + translation/osc)');
+ok(cfg.modules.length === 22, 'worker module count 22 (was 21 + listen)');
 const src = W.buildWorkerSource(cfg);
 ok(src.includes('translation') && src.includes('oscPreview'), 'worker source carries both jobs');
 
@@ -43,7 +43,7 @@ ok(lockLine.includes('"transPlay"') && lockLine.includes('"oscPlay"'),
 ok(idx.includes('translationStale'), 'translation stale-source identity guard present');
 ok(!idx.includes('translation/osc previews remain main-thread'),
   'stale main-thread copy removed');
-ok(idx.includes('translation/osc previews and width measure also queue in the worker'),
+ok(idx.includes('translation/osc previews, width measure and listen delta also queue in the worker'),
   'honest worker copy present');
 ok(idx === docsIdx, 'root index = docs index byte-identical');
 for (const f of ['flowdaw-worker.js', 'flowdaw-osc.js']) {
