@@ -263,3 +263,7 @@ simple real studio module and wired (not labelled not-built anymore).
   threshold) — gate working, not a fake repair.
 - Spectral GR demo-dependent; acceptance numbers live in module
   evidence. Audible playback UNVERIFIED here; Manager PC retest.
+- Push commit `405a060c3dca83ded3da09eddc05b331ca922911`; live
+  read-back after Pages lag (2 stale reads caught): index 87,258 B
+  sha256 `c68501a3…e1` cmp IDENTICAL; studio/spectral/repair
+  module URLs 200 cmp IDENTICAL.
