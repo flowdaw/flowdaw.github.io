@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : id === "widthAmt" ? "100" : id === "widthCents" ? "12" : id === "widthShimmer" ? "25" : id === "vocalStyle" ? "sung" : id === "vocalThr" ? "-18" : id === "vocalRatio" ? "3" : id === "vocalPresence" ? "3" : id === "vocalMakeup" ? "3" : id.startsWith("decayEq") ? "1" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "spaceWet" ? "18" : id === "spaceDecay" ? "1.8" : id === "spacePredelay" ? "12" : id === "tpCeiling" ? "-1" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : id === "widthAmt" ? "100" : id === "widthCents" ? "12" : id === "widthShimmer" ? "25" : id === "vocalStyle" ? "sung" : id === "vocalThr" ? "-18" : id === "vocalRatio" ? "3" : id === "vocalPresence" ? "3" : id === "vocalMakeup" ? "3" : id.startsWith("decayEq") ? "1" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
@@ -75,7 +75,7 @@ for (const srcName of moduleSrcs) {
   const code = readFileSync(new URL("../" + srcName, import.meta.url), "utf8");
   vm.runInContext(code, sandbox, { filename: srcName });
 }
-const src = inlineBlocks.join("\n") + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16Blob,sanitize,dbAmp,makeRngSeeded,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx,roll,seqPattern,mixerChannels,buildProject,renderMixer,renderPiano,renderSequencer};";
+const src = inlineBlocks.join("\n") + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16Blob,encodeWav16BlobAsync,sanitize,dbAmp,makeRngSeeded,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx,roll,seqPattern,mixerChannels,buildProject,renderMixer,renderPiano,renderSequencer};";
 vm.runInContext(src, sandbox);
 const api = sandbox.__api;
 check("script loads headless", !!api);
@@ -86,14 +86,15 @@ check("demo loads source", els.process.disabled === false, els.srcInfo.textConte
 await els.process._handlers.click();
 check("process enables download+play", els.download.disabled === false && els.playOut.disabled === false);
 check("output peak meter set", /dBFS/.test(els.mOut.textContent), els.mOut.textContent);
-check("clipped count numeric", /^\d+$/.test(els.mClip.textContent), els.mClip.textContent);
+check("over-1.0 count + TP max GR shown", /^\d+ · GR \d+\.\d\d dB$/.test(els.mClip.textContent), els.mClip.textContent);
 els.verify._handlers.click();
 check("verify meter all PASS", /^\d+\/\d+ PASS$/.test(els.verifyResult.textContent) &&
   els.verifyResult.textContent.split("/")[0] === els.verifyResult.textContent.split("/")[1].split(" ")[0],
   els.verifyResult.textContent);
-els.download._handlers.click();
+await els.download._handlers.click();
 const logText = els.log.children.map(c => c.textContent).join("\n");
 check("error log records flow, no ERROR", logText.includes("Processed") && !logText.includes("ERROR"));
+check("process log shows Stage 6 Space + Stage 7 TP measured", /Stage 6 Space wet 18%/.test(logText) && /Stage 7 TP limiter ceiling -1\.00 dBTP: in -?\d+\.\d\d -> out -?\d+\.\d\d dBTP, max GR/.test(logText), logText.split("\n").filter(l=>/Stage [67]/.test(l)).join(" | "));
 
 // --- DSP hostile / third-pass probes ---
 {
@@ -114,16 +115,23 @@ check("error log records flow, no ERROR", logText.includes("Processed") && !logT
   check("WAV header RIFF/WAVE", a.toString("ascii", 0, 4) === "RIFF" && a.toString("ascii", 8, 12) === "WAVE");
   check("WAV size exact", a.length === 44 + 4800 * 2, String(a.length));
   check("WAV deterministic (seeded TPDF)", a.equals(b));
+  const big = [new Float32Array(100000).map((_, i) => 0.5 * Math.sin(i / 10))];
+  const syncBig = Buffer.from(await api.encodeWav16Blob(big, 48000).arrayBuffer());
+  const asyncBig = Buffer.from(await (await api.encodeWav16BlobAsync(big, 48000)).arrayBuffer());
+  check("S3 async encode byte-identical to sync", syncBig.equals(asyncBig));
+  const encP = api.encodeWav16BlobAsync(big, 48000);
+  els.cancel._handlers.click();
+  check("S3 async encode cancellable (null, no partial)", (await encP) === null);
 }
 {
   // Long-run stability: 2 s full-scale noise-ish, finite + bounded
   // (was 10 s/480k; suite measured 48 s under VM load, oracle intent same)
   const e = new api.Channel(48000, 2, 4); let ok = true, s = 12345;
-  for (let i = 0; i < 96000; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const y = e.process(s / 0x40000000 - 1); if (!Number.isFinite(y) || Math.abs(y) > 1) { ok = false; break; } }
-  check("2s full-scale drive4 gain+6dB bounded", ok, "clipped " + e.clipped);
+  for (let i = 0; i < 96000; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const y = e.process(s / 0x40000000 - 1); if (!Number.isFinite(y) || Math.abs(y) > 2.01) { ok = false; break; } }
+  check("2s full-scale drive4 gain+6dB bounded pre-limiter (no hard clip, TP stage owns ceiling)", ok && e.clipped > 0, "over-1.0 " + e.clipped);
 }
 check("separation: source link is flowdaw org", /github\.com\/flowdaw\//.test(html));
-check("honest labels present", html.includes("not</b> a true-peak limiter") && html.includes("No-op in this build"));
+check("honest labels present", html.includes("Stage 6 · Space") && html.includes("Householder FDN") && html.includes("true-peak limiter to the ceiling") && !html.includes("No-op in this build") && !html.includes("hard ceiling ±1.0 —"));
 
 {
   // Bad file decode lands in error log, does not throw
@@ -131,6 +139,9 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   await els.file._handlers.change({ target: { files: [{ name: "bad.wav", arrayBuffer: async () => new ArrayBuffer(8) }], value: "x" } });
   const txt = els.log.children.slice(before).map(c => c.textContent).join("\n");
   check("bad file error logged", txt.includes("ERROR decoding bad.wav"), txt);
+  check("S4 invalid upload surfaced in srcInfo", /bad\.wav could not be decoded — previous source unchanged/.test(els.srcInfo.textContent), els.srcInfo.textContent);
+  await els.file._handlers.change({ target: { files: [{ name: "huge.wav", size: 301 * 1024 * 1024, arrayBuffer: async () => { throw new Error("must not decode"); } }], value: "x" } });
+  check("S2 oversize upload rejected pre-decode in srcInfo", /huge\.wav rejected: file too large \(300 MB cap\)/.test(els.srcInfo.textContent), els.srcInfo.textContent);
 }
 {
   // Cancel mid-process: no partial output enabled
@@ -182,6 +193,21 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   await p;
   check("D2 mid-process slider change leaves download disabled", els.download.disabled === true && els.playOut.disabled === true);
   els.gain.value = "-0.25";
+}
+{
+  // S1 race: source swapped mid-process -> result discarded as stale.
+  await els.demo._handlers.click();
+  const p = els.process._handlers.click();
+  await els.demo._handlers.click();
+  await p;
+  check("S1 source-swap mid-process discards stale result", els.download.disabled === true &&
+    els.log.children.some(c => /Source changed during processing — result discarded/.test(c.textContent)));
+  await els.process._handlers.click();
+  check("S1 reprocess after swap enables download", els.download.disabled === false);
+  els.spaceWet.value = "40";
+  els.spaceWet._handlers.input({ target: els.spaceWet });
+  check("space wet change invalidates output", els.download.disabled === true && els.spaceWetVal.textContent === "40%");
+  els.spaceWet.value = "18"; els.spaceWet._handlers.input({ target: els.spaceWet });
 }
 {
   const root = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -248,11 +274,11 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", moduleSrcs.length === 23 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js"), moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 25 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
-    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum && sandbox.FlowDAWWidth && sandbox.FlowDAWVocal));
+    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum && sandbox.FlowDAWWidth && sandbox.FlowDAWVocal && sandbox.FlowDAWSpace && sandbox.FlowDAWTruePeak));
   check("safeboot status line rendered", /SafeBoot/.test(els.safeBootStatus.textContent),
     els.safeBootStatus.textContent);
   check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
@@ -304,8 +330,9 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   const back = sandbox.FlowDAWProject.deserializeProject(text);
   check("project roundtrip tempo/tracks/notes", back.tempo === api.daw.bpm &&
     back.tracks.length === 4 && back.pattern.notes.length === api.roll.list().length);
-  els.projSave._handlers.click();
-  check("project save logs bytes", els.log.children.some(c => /Project saved: flowdaw-project\.json \(\d+ bytes/.test(c.textContent)));
+  await els.projSave._handlers.click();
+  check("project save logs bytes + embedded clip audio", els.log.children.some(c => /Project saved: flowdaw-project\.json \(\d+ bytes, schema v2, clip audio embedded for \d+ clip/.test(c.textContent)),
+    els.log.children.filter(c => /Project saved/.test(c.textContent)).map(c => c.textContent).join(" | "));
   api.daw.bars = 1;
   els.projExport._handlers.click();
   check("mixdown export logs bytes", els.log.children.some(c => /Mixdown exported: flowdaw-mixdown\.wav \(\d+ bytes/.test(c.textContent)),
@@ -316,6 +343,19 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
     els.projState.textContent);
   await els.projFile._handlers.change({ target: { files: [{ name: "bad.json", text: async () => "{nope" }], value: "x" } });
   check("bad project load error logged", els.log.children.some(c => /ERROR loading project/.test(c.textContent)));
+  check("legacy no-audio project load logs audio-absent", els.log.children.some(c => /no embedded clip audio in this file/.test(c.textContent)));
+  // Embedded-audio roundtrip through the real load handler
+  await els.demo._handlers.click();
+  // Build inside the VM realm (single realm in a real browser; host-realm
+  // objects fail the module plain-object check by design).
+  const embText = vm.runInContext("FlowDAWProject.serializeProjectWithAudio(__api.buildProject()," +
+    "__api.daw.tracks.map(t=>t.clip?[{sampleRate:t.clip.buffer.sampleRate," +
+    "channels:Array.from({length:t.clip.buffer.numberOfChannels},(_,c)=>t.clip.buffer.getChannelData(c))}]:[]))", sandbox);
+  api.daw.tracks.forEach(t => { t.clip = null; });
+  await els.projFile._handlers.change({ target: { files: [{ name: "emb.json", text: async () => embText }], value: "x" } });
+  check("embedded clip audio restored on load", api.daw.tracks.some(t => t.clip && t.clip.buffer.length === 96000) &&
+    els.log.children.some(c => /clip audio restored for \d+ clip/.test(c.textContent)),
+    els.projState.textContent);
 }
 
 await els.validate._handlers.click();
@@ -333,10 +373,10 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
     /Health:/.test(els.healthOut.textContent), els.finishState.textContent + " | " + els.healthOut.textContent);
   check("FINISH play enabled", els.finishPlay.disabled === false);
   await els.finishPlay._handlers.click();
-  els.listenDelta._handlers.click({ currentTarget: els.listenDelta, target: els.listenDelta });
+  await els.listenDelta._handlers.click({ currentTarget: els.listenDelta, target: els.listenDelta });
   await els.listenPlay._handlers.click();
   check("listen delta residual measured", /Delta residual RMS/.test(els.listenState.textContent), els.listenState.textContent);
-  els.listenBypass._handlers.click({ currentTarget: els.listenBypass, target: els.listenBypass });
+  await els.listenBypass._handlers.click({ currentTarget: els.listenBypass, target: els.listenBypass });
   await els.listenPlay._handlers.click();
   check("listen bypass logs original", els.log.children.some(c => /Listen bypass/.test(c.textContent)));
   await els.codecScan._handlers.click();
@@ -423,11 +463,11 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   els.gain.value = "-0.25"; els.drive.value = "1.25";
   await els.process._handlers.click();
   const beforeDl = els.log.children.length;
-  els.download._handlers.click();
+  await els.download._handlers.click();
   const gateTxt = els.log.children.slice(beforeDl).map(c => c.textContent).join("\n");
   check("export gate verdict logged", /Export (BLOCKED|validation)/.test(gateTxt), gateTxt);
   if (/BLOCKED/.test(gateTxt)) {
-    els.download._handlers.click();
+    await els.download._handlers.click();
     check("export override second click logged + downloads",
       els.log.children.some(c => /overridden by user/.test(c.textContent)) &&
       els.log.children.some(c => /Downloaded flowdaw-processed/.test(c.textContent)));

@@ -417,3 +417,83 @@ references (grep -ci = 0 in all pushed files).
   (existing dawSchedule path), sample-accurate lookahead scheduler owed.
 - Audible playback UNVERIFIED here; Manager PC retest deciding proof.
 - Push commit + live read-back: follow-up entry after Pages lag.
+
+### Follow-up 2026-12-17 03:33 CET — web-8 push + live read-back
+- Pushed commit `7c6851820f042639e7e8a80e4c4d411ea0881560` (15 paths,
+  approval approved). Sync record appended (23 entries).
+- Live read-back after Pages lag (3 stale 96,171 B reads):
+  https://flowdaw.github.io/ 200, 104,942 B, sha256
+  a39a20fc9e396a9170e11ca68367ba78929cec9323a1079e3866dfb02c79fb91,
+  cmp IDENTICAL. flowdaw-width.js 200 4,957 B cmp IDENTICAL,
+  flowdaw-vocal.js 200 6,550 B cmp IDENTICAL,
+  flowdaw-reverb3.js 200 12,131 B cmp IDENTICAL.
+- This follow-up is local only, not yet pushed. Audible UNVERIFIED;
+  Manager PC retest deciding proof.
+
+## 2026-12-17 ~04:00 CET — web-9 Stage 6 Space + Stage 7 true-peak + project clip-audio embed + stress S1-S5
+
+Integrator wiring of three verified modules + stress-audit patches into
+`index.html` (+ byte-identical `docs/index.html`), standalone FlowDAW
+only, zero cross-project references (grep -ci = 0 in all pushed files).
+
+### Anchors
+- Stage 6 Space wired: `flowdaw-space.js` 11,178 B sha256 374dba65…,
+  docs copy identical; controls wet % (default 18) / decay s (1.8) /
+  predelay ms (12) in chain section, invalidate-on-change, offline
+  render after stages 0-5, mono duplicated + left taken (labelled),
+  channels 3+ dry, module-missing labelled dry fallback.
+  `node tests/test_space.mjs` 33/33 exit 0.
+- Stage 7 true-peak limiter wired: `flowdaw-truepeak.js` 16,141 B
+  sha256 b3cc2388…, docs copy identical; ceiling control default
+  -1 dBTP, Channel hard ceiling removed (over-1.0 count kept as
+  pre-limiter count, meter relabelled "Samples over 1.0 pre-limiter ·
+  TP max GR"), all channels linked, module-missing labelled hard-ceiling
+  fallback (NOT true-peak). `node tests/test_truepeak.mjs` 50/50 exit 0.
+- Project clip-audio embed wired: `flowdaw-project.js` 40,500 B sha256
+  3bc86d4a…, docs copy identical; save embeds via
+  serializeProjectWithAudio (cap 8,388,608 samples), EMBED_SIZE_LIMIT
+  falls back to no-audio JSON with named log (never silent); load via
+  deserializeProjectWithAudio decoded fully before UI mutation, clip 0
+  per track restored via createBuffer+copyToChannel, audioPresent/
+  absent + extra clips/tracks logged. `tests/test_project_embed.mjs`
+  17/17, `tests/test_project.mjs` 79/79, both exit 0.
+- Stress patches: S1 source captured (`const buf=srcBuf`, stale-discard
+  on swap), S2 upload guard 300 MB pre-decode + 1200 s / 8 ch
+  post-decode named rejects, S4 invalid upload surfaced in srcInfo,
+  S5 near-empty (<0.05 s) and >2 ch warnings, S3 interim: async chunked
+  encodeWav16BlobAsync (byte-identical to sync, cancelFlag poll,
+  Download disabled during, progress) + safe() busy button/yield +
+  long-file warnings. `node tests/test_stress_audit.mjs` **48/48 PASS
+  exit 0** (was 44/48; one static predicate updated for the restructured
+  completion gate, same discard law).
+- `index.html`+`docs/index.html` 119,051 B sha256
+  92cae39c7e898e8ae07c53aa63485d13d0394cd2f15f368eb348fab9d88b92a6,
+  25 modules.
+- `node tests/test_web.mjs` exit 0, **125 PASS, TOTAL FAILs=0**
+  (in-suite: Stage 6 wet peak -6.05 dBFS, Stage 7 in -2.69 -> out
+  -2.69 dBTP GR 0.00 on demo; S1 swap discard, S2/S4 srcInfo, S3 async
+  encode byte-identical + cancellable, project save embedded 2 clips
+  384,000 samples 2,050,771 bytes, embedded restore 1 clip, legacy
+  audio-absent log).
+- Headless Chromium smoke (chrome-headless-shell, file://): SafeBoot
+  Active • System Healthy (0 faults), __faults=[], 0 console
+  errors/exceptions; demo Process log Stage 6 wet 18% wet peak
+  -6.05 dBFS, Stage 7 in -2.69 -> out -2.69 dBTP max GR 0.00 dB,
+  peak -2.71 dBFS RMS -16.41 dBFS. Hot variant (gain +6 dB, drive 4):
+  wet peak 4.28 dBFS, TP in 6.02 -> out -1.19 dBTP, max GR 7.22 dB,
+  2,067 samples over 1.0 pre-limiter, peak -1.19 dBFS.
+- Reproduce: `node tests/test_space.mjs && node tests/test_truepeak.mjs
+  && node tests/test_project_embed.mjs && node tests/test_stress_audit.mjs
+  && node tests/test_web.mjs`
+
+### Honest reds
+- Stage 6/7 are offline whole-buffer renders, not realtime/AudioWorklet;
+  not cancellable mid-render (busy-logged, yield before). Space tail
+  truncates at buffer end; mono space is left-of-duplicated, no widening.
+- S3 remaining: Apply renders (validate/finish/spectral/reverb/repair/
+  codec) still offline sync and can freeze the tab on long files —
+  busy-labelled + warned, NOT cancellable; worker/chunked renders queued.
+- Project embed cap ~87 s stereo total; longer projects save without
+  clip audio (labelled fallback). One clip per track restored.
+- Audible playback UNVERIFIED here; Manager PC retest deciding proof.
+- Push commit + live read-back: follow-up entry after Pages lag.
