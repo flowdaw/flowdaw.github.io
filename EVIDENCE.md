@@ -201,3 +201,28 @@ FX inserts, waveform trim/edit have no module — labelled not built.
   kick GRmax 6.1 dB vocal band 0.00, masking quiet-band GR 0.00 vs 2.33.
 - Commit 37e125653691ab57a80b8eb11df71970813cee8e; live module HTTP 200
   19,750 B cmp IDENTICAL after Pages lag. UI wiring owed (index claim).
+
+## 2026-12-17 ~01:27–01:31 CET — Repair assistant module
+
+Claim: clean-room repair assistant (detectors+confidence, Light/Medium/
+Aggressive, only-improving gate, mouth de-click, spectral de-esser,
+dialogue isolate + 6-band de-reverb Amount/Preserve, unmask ducking)
+committed and live as module; UI not wired (index claimed by
+integration track, local 70,584 B vs live 56,019 B at build time).
+
+### Anchors
+- `flowdaw-repair.js` 23,615 B sha256 `425aeb18…0340`, docs copy
+  identical; `tests/test_repair.mjs` 7,957 B; `FLOWDAW-REPAIR.md`.
+- `node tests/test_repair.mjs` exit 0, **32/32 PASS**; neighbours
+  validation 45/45, listen 9/9. Measured anchors in FLOWDAW-REPAIR.md.
+- Push commit `7f11e1b1aeb2737e58e7886fb2ef1f9d9dc33a52`.
+- Live read-back: Pages 404 x3 (lag), then
+  https://flowdaw.github.io/flowdaw-repair.js 200, 23,615 B,
+  `cmp` IDENTICAL; raw FLOWDAW-REPAIR.md 200.
+- Zero other-project references: `grep -ci` = 0 module/tests/docs.
+- Reproduce: `node tests/test_repair.mjs`
+
+### Honest reds
+- UI wiring owed (contract in FLOWDAW-REPAIR.md); committed ≠ wired.
+- Synthetic-oracle calibration only; no neural model, detectors are
+  classical statistics labelled as such. Audibility: Manager PC retest.
