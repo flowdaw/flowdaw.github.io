@@ -70,7 +70,7 @@ check("applyFinish 0 exact dry", dry.left.every((v, i) => v === inL[i]));
 const pres = F.applyFinish(inL, inR, SR, { amount: 100, vibe: "loud", preserve: 1 });
 check("applyFinish preserve=1 exact dry", pres.left.every((v, i) => v === inL[i]));
 const wet = F.applyFinish(inL, inR, SR, { amount: 50, vibe: "clean", preserve: 0, inputLufs: -23 });
-check("applyFinish gain toward target +9dB", near(wet.appliedGainDb, 9, 1e-9), String(wet.appliedGainDb));
+check("applyFinish headroom-limited gain (target unreachable at crest)", wet.headroomLimited===true && wet.appliedGainDb<9 && wet.appliedGainDb>0, String(wet.appliedGainDb));
 check("applyFinish finite bounded", wet.left.every(Number.isFinite) && peak(wet.left) <= 1.0, peak(wet.left).toFixed(3));
 check("applyFinish peak estimate <= -0.9dB", wet.peakEstimateDb <= -0.9, wet.peakEstimateDb.toFixed(2));
 // Hostile

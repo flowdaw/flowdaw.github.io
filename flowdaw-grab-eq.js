@@ -153,7 +153,18 @@
     return clamp(Math.log(freq / fMin) / Math.log(fMax / fMin), 0, 1);
   }
 
-  var api = { createEq: createEq, xToFreq: xToFreq, freqToX: freqToX, MAX_BANDS: MAX_BANDS, SNAP_NAMES: SNAP_NAMES };
+  // Pure worker-dispatchable form: rebuild the EQ from serialized
+  // bands (listBands() output) and process every channel. Bit-
+  // identical to instance process() per channel (oracle-proven).
+  function applyBands(channels, sampleRate, bands) {
+    var eq = createEq({ sampleRate: sampleRate });
+    (Array.isArray(bands) ? bands.slice(0, MAX_BANDS) : []).forEach(function (b) { eq.addBand(b); });
+    return (Array.isArray(channels) ? channels : []).map(function (c) {
+      return eq.process(Float64Array.from(c || []));
+    });
+  }
+
+  var api = { createEq: createEq, applyBands: applyBands, xToFreq: xToFreq, freqToX: freqToX, MAX_BANDS: MAX_BANDS, SNAP_NAMES: SNAP_NAMES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.FlowDAWGrabEq = api;
 })(typeof self !== "undefined" ? self : this);

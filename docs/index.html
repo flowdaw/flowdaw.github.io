@@ -86,10 +86,22 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-12</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-13</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
+<section class="card" aria-label="AUTO OPTIMAL">
+<h2 style="margin-top:0">★ AUTO OPTIMAL — one button, measured</h2>
+<p class="small">Defaults on this page load already optimal (export −1 dB = ceiling, saturation/limiter-drive/width neutral until measured, FINISH 50 = −14 LUFS target). <b>AUTO OPTIMAL</b> runs the strict hierarchy on the loaded audio — [0] trim/DC → [1] repair → [2] phase/stereo/mono-bass → [3] compensated 30 Hz/16 kHz removal → [4] saturation → [5] dynamics/sidechain (sidechain only with a supplied key, never invented) → [6] width/reverb → [7] glue + true-peak limiter. Every stage is measured before/after; a stage that would worsen the score or break an invariant (finite, length, DC, correlation, mono) is reverted and logged. Runs in the worker queue with Cancel; A/B plays the original loudness-matched to the result so louder never fakes better.</p>
+<div class="row">
+<button id="autoOptimal" class="primary" type="button">★ AUTO OPTIMAL</button>
+<button id="autoCancel" type="button">Cancel AUTO</button>
+<button id="autoPlayAB" type="button" disabled>A/B: original (loudness-matched)</button>
+<button id="autoPlayOut" type="button" disabled>A/B: AUTO result</button>
+</div>
+<p class="small" id="autoState" aria-live="polite">Load audio (demo tone or WAV), then press AUTO OPTIMAL.</p>
+<ol class="small" id="autoStages" style="margin:8px 0 0;padding-left:20px"></ol>
+</section>
 <section class="card daw" aria-labelledby="dawHeading">
 <h2 id="dawHeading">1 · DAW — transport, timeline, tracks</h2>
 <p class="small">Press <b>Generate demo tone</b> below or upload a WAV: the clip lands on the armed track. Arm another track and load again to build up 4 tracks. Drag a clip to move it. Click the ruler or a lane to seek. Space plays/pauses.</p>
@@ -135,7 +147,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <label class="filebtn" for="projFile">Load project JSON</label>
 <input id="projFile" type="file" accept=".json,application/json">
 <button id="projExport" class="primary" type="button">Export mixdown WAV</button>
-<span class="small" id="projState" aria-live="polite"></span></div>
+<span class="small" id="projState" aria-live="polite">No autosave — Save project JSON before closing; unsaved changes warn on close.</span></div>
 </section>
 
 <section class="card" aria-label="Load and process">
@@ -171,6 +183,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <button id="playOut" type="button" disabled>Play processed</button>
 <button id="stop" type="button" disabled>Stop</button>
 <button id="download" type="button" disabled>Download processed WAV</button>
+<button id="undoOut" type="button" disabled>Undo Apply</button>
 </div>
 </section>
 
@@ -356,7 +369,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 
 <section class="card" aria-label="Realtime preview and worker queue">
 <h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
-<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. FINISH and spectral limiter Apply run in a Web Worker queue when available (phase progress, cancellable); otherwise labelled main-thread fallback may pause.</p>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Scans, validation harness and Process Stage 6/7 are not in the queue yet and can still pause on long files.</p>
 <div class="row">
 <label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
 <label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
@@ -384,17 +397,17 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 
 <section class="card" aria-label="Sidechain Dynamic EQ">
 <h2 style="margin-top:0">14 · Sidechain Dynamic EQ (4 bands, key-ducked)</h2>
-<p class="small">Each band is a peaking EQ whose gain is pulled negative by a key signal: key &rarr; band-filter at the band freq/Q &rarr; peak envelope (attack/release) &rarr; GR = &minus;(1&minus;1/ratio)&middot;max(0, key level dB &minus; threshold), capped by Range. Key per band: <b>internal</b> (the audio itself), <b>external</b> (key file below), <b>demo</b> (generated kick pulses every 0.5 s), or <b>off</b> (exact identity). Global source can override all bands. External key missing = that band 0 GR identity, labelled — never invented ducking. Short key = silence after its end; long key truncated. Offline render into processed output (Play/Download), latency 0, no lookahead so very fast attacks can let a transient edge through. Default: Band 1 demo-kick ducks 80 Hz; switch sources/freqs per band.</p>
+<p class="small">Each band is a peaking EQ whose gain is pulled negative by a key signal: key &rarr; band-filter at the band freq/Q &rarr; peak envelope (attack/release) &rarr; GR = &minus;(1&minus;1/ratio)&middot;max(0, key level dB &minus; threshold), capped by Range. Key per band: <b>internal</b> (the audio itself), <b>external</b> (key file below), <b>demo</b> (generated kick pulses every 0.5 s), or <b>off</b> (exact identity). Global source can override all bands. External key missing = that band 0 GR identity, labelled — never invented ducking. Short key = silence after its end; long key truncated. Offline render into processed output (Play/Download), latency 0. Lookahead (default 5 ms, 0-50) advances the GR envelope so ducking is in place before a key transient (audio not delayed, alignment preserved); external key offset (-2000..+2000 ms, + = key later, - = key earlier) aligns an external key file. Apply runs in the worker queue (section 12). Default: Band 1 demo-kick ducks 80 Hz; switch sources/freqs per band.</p>
 <div class="row">
 <label class="ctl">Global key source<select id="scGlobalSource"><option value="per-band" selected>per-band (use rows below)</option><option value="internal">internal (all bands)</option><option value="external">external (all bands)</option><option value="demo">demo kick (all bands)</option><option value="off">off (all bands, identity)</option></select></label>
 <label class="ctl">External key file<input id="scKeyFile" type="file" accept="audio/*"></label>
-<button id="scDemo" type="button">Demo key: play kick pulses + arm demo</button>
+<label class="ctl">Lookahead ms<input id="scLookahead" type="number" min="0" max="50" step="1" value="5"></label><label class="ctl">External key offset ms<input id="scKeyOffset" type="number" min="-2000" max="2000" step="10" value="0"></label><button id="scDemo" type="button">Demo key: play kick pulses + arm demo</button>
 <button id="scApply" class="primary" type="button">Apply Sidechain Dynamic EQ</button>
 <span class="small" id="scState" aria-live="polite">Not applied yet · no external key loaded</span></div>
-<div class="row" style="margin-top:8px"><b>Band 1</b><label class="ctl">Key source<select id="scSource0"><option value="internal">internal</option><option value="external">external</option><option value="demo" selected>demo</option><option value="off">off</option></select></label><label class="ctl">Freq Hz<input id="scFreq0" type="number" min="20" max="18000" step="1" value="80"></label><label class="ctl">Q<input id="scQ0" type="number" min="0.3" max="12" step="0.1" value="1.0"></label><label class="ctl">Threshold dB<input id="scThr0" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio0" type="number" min="1" max="20" step="0.5" value="4"></label><label class="ctl">Attack ms<input id="scAtk0" type="number" min="0.1" max="500" step="0.5" value="5"></label><label class="ctl">Release ms<input id="scRel0" type="number" min="5" max="2000" step="5" value="150"></label><label class="ctl">Range max cut dB<input id="scRange0" type="number" min="0" max="24" step="1" value="12"></label></div>
-<div class="row" style="margin-top:8px"><b>Band 2</b><label class="ctl">Key source<select id="scSource1"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq1" type="number" min="20" max="18000" step="1" value="250"></label><label class="ctl">Q<input id="scQ1" type="number" min="0.3" max="12" step="0.1" value="1.0"></label><label class="ctl">Threshold dB<input id="scThr1" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio1" type="number" min="1" max="20" step="0.5" value="3"></label><label class="ctl">Attack ms<input id="scAtk1" type="number" min="0.1" max="500" step="0.5" value="10"></label><label class="ctl">Release ms<input id="scRel1" type="number" min="5" max="2000" step="5" value="200"></label><label class="ctl">Range max cut dB<input id="scRange1" type="number" min="0" max="24" step="1" value="9"></label></div>
-<div class="row" style="margin-top:8px"><b>Band 3</b><label class="ctl">Key source<select id="scSource2"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq2" type="number" min="20" max="18000" step="1" value="1000"></label><label class="ctl">Q<input id="scQ2" type="number" min="0.3" max="12" step="0.1" value="1.4"></label><label class="ctl">Threshold dB<input id="scThr2" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio2" type="number" min="1" max="20" step="0.5" value="3"></label><label class="ctl">Attack ms<input id="scAtk2" type="number" min="0.1" max="500" step="0.5" value="5"></label><label class="ctl">Release ms<input id="scRel2" type="number" min="5" max="2000" step="5" value="150"></label><label class="ctl">Range max cut dB<input id="scRange2" type="number" min="0" max="24" step="1" value="9"></label></div>
-<div class="row" style="margin-top:8px"><b>Band 4</b><label class="ctl">Key source<select id="scSource3"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq3" type="number" min="20" max="18000" step="1" value="4000"></label><label class="ctl">Q<input id="scQ3" type="number" min="0.3" max="12" step="0.1" value="1.4"></label><label class="ctl">Threshold dB<input id="scThr3" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio3" type="number" min="1" max="20" step="0.5" value="2"></label><label class="ctl">Attack ms<input id="scAtk3" type="number" min="0.1" max="500" step="0.5" value="2"></label><label class="ctl">Release ms<input id="scRel3" type="number" min="5" max="2000" step="5" value="100"></label><label class="ctl">Range max cut dB<input id="scRange3" type="number" min="0" max="24" step="1" value="6"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 1</b><label class="ctl">Key source<select id="scSource0"><option value="internal">internal</option><option value="external">external</option><option value="demo" selected>demo</option><option value="off">off</option></select></label><label class="ctl">Freq Hz<input id="scFreq0" type="number" min="20" max="18000" step="1" value="80"></label><label class="ctl">Q<input id="scQ0" type="number" min="0.3" max="12" step="0.1" value="1.0"></label><label class="ctl">Threshold dB<input id="scThr0" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio0" type="number" min="1" max="20" step="0.5" value="4"></label><label class="ctl">Attack ms<input id="scAtk0" type="number" min="0.1" max="500" step="0.1" value="5"></label><label class="ctl">Release ms<input id="scRel0" type="number" min="5" max="2000" step="5" value="150"></label><label class="ctl">Range max cut dB<input id="scRange0" type="number" min="0" max="24" step="1" value="12"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 2</b><label class="ctl">Key source<select id="scSource1"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq1" type="number" min="20" max="18000" step="1" value="250"></label><label class="ctl">Q<input id="scQ1" type="number" min="0.3" max="12" step="0.1" value="1.0"></label><label class="ctl">Threshold dB<input id="scThr1" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio1" type="number" min="1" max="20" step="0.5" value="3"></label><label class="ctl">Attack ms<input id="scAtk1" type="number" min="0.1" max="500" step="0.1" value="10"></label><label class="ctl">Release ms<input id="scRel1" type="number" min="5" max="2000" step="5" value="200"></label><label class="ctl">Range max cut dB<input id="scRange1" type="number" min="0" max="24" step="1" value="9"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 3</b><label class="ctl">Key source<select id="scSource2"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq2" type="number" min="20" max="18000" step="1" value="1000"></label><label class="ctl">Q<input id="scQ2" type="number" min="0.3" max="12" step="0.1" value="1.4"></label><label class="ctl">Threshold dB<input id="scThr2" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio2" type="number" min="1" max="20" step="0.5" value="3"></label><label class="ctl">Attack ms<input id="scAtk2" type="number" min="0.1" max="500" step="0.1" value="5"></label><label class="ctl">Release ms<input id="scRel2" type="number" min="5" max="2000" step="5" value="150"></label><label class="ctl">Range max cut dB<input id="scRange2" type="number" min="0" max="24" step="1" value="9"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 4</b><label class="ctl">Key source<select id="scSource3"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq3" type="number" min="20" max="18000" step="1" value="4000"></label><label class="ctl">Q<input id="scQ3" type="number" min="0.3" max="12" step="0.1" value="1.4"></label><label class="ctl">Threshold dB<input id="scThr3" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio3" type="number" min="1" max="20" step="0.5" value="2"></label><label class="ctl">Attack ms<input id="scAtk3" type="number" min="0.1" max="500" step="0.1" value="2"></label><label class="ctl">Release ms<input id="scRel3" type="number" min="5" max="2000" step="5" value="100"></label><label class="ctl">Range max cut dB<input id="scRange3" type="number" min="0" max="24" step="1" value="6"></label></div>
 <canvas id="scCanvas" width="720" height="120" style="width:100%;max-width:720px;background:#111;border-radius:8px;margin-top:10px" aria-label="Gain reduction curve per band"></canvas>
 <div id="scGrText" class="small" style="margin-top:6px;white-space:pre-wrap">GR curve appears here after Apply (one line per band, dB below zero line).</div>
 </section>
@@ -451,6 +464,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-realtime.js"></script>
 <script src="flowdaw-subcomp.js"></script>
 <script src="flowdaw-sidechain-eq.js"></script>
+<script src="flowdaw-auto-optimal.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -585,7 +599,7 @@ function setSource(buf,name){srcBuf=buf;outChannels=null;
   log("Loaded "+name+" ("+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s)","ok");
   if(buf.duration<0.05)log("Warning: near-empty/truncated file ("+buf.length+" samples, "+buf.duration.toFixed(3)+" s) — check the source file","warn");
   if(buf.numberOfChannels>2)log("Warning: "+buf.numberOfChannels+" channels — stereo modules (Space, FINISH, reverb, width, mixdown) use channels 1-2 only; the signal chain and true-peak limiter process all channels","warn");
-  if(buf.duration>60)log("Long file ("+buf.duration.toFixed(0)+" s): offline Apply renders and validation may freeze the tab for a while and are not cancellable; Process and Download encode are chunked/cancellable","warn");
+  if(buf.duration>60)log("Long file ("+buf.duration.toFixed(0)+" s): Apply renders queue in a Web Worker when available (cancellable, section 12); validation/scans/Process Stage 6-7 may still freeze the tab and are not cancellable; Process per-sample chain and Download encode are chunked/cancellable","warn");
   dawAssignClip(buf,name);}
 
 $("file").addEventListener("change",async e=>{
@@ -607,7 +621,7 @@ $("demo").addEventListener("click",()=>{
       d[i]=0.5*Math.sin(2*Math.PI*997*t)+0.23*Math.sin(2*Math.PI*4013*t+(c?0.4:0));}}
   setSource(buf,"demo tone 997+4013 Hz");});
 
-function invalidateOutput(){exportOverrideArmed=false;if(!outChannels)return;outChannels=null;
+function invalidateOutput(){exportOverrideArmed=false;if(window.__markStale)window.__markStale("settings changed");if(!outChannels)return;outChannels=null;
   $("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
   $("playOut").disabled=true;$("download").disabled=true;
   log("Settings changed — processed output invalidated, re-process to play/download","warn");}
@@ -729,7 +743,8 @@ function playBuffer(buf){stopPlay();const c=ctx();c.resume();
   s.onended=()=>{if(playing===s){playing=null;$("stop").disabled=true;}};
   playing=s;$("stop").disabled=false;s.start();}
 function stopPlay(){if(playing){try{playing.onended=null;playing.stop();}catch(e){}playing=null;$("stop").disabled=true;}}
-$("stop").addEventListener("click",stopPlay);
+function stopAllPlayback(){const was=!!playing||daw.playing;stopPlay();if(typeof dawPause==="function"&&daw.playing)dawPause(false);log(was?"Stopped all playback":"Stop: nothing playing",was?"ok":"warn");}
+$("stop").addEventListener("click",stopAllPlayback);
 $("playIn").addEventListener("click",()=>{if(srcBuf)playBuffer(srcBuf);});
 $("playOut").addEventListener("click",()=>{
   if(!outChannels)return;
@@ -875,11 +890,11 @@ function dawHasClip(){return daw.tracks.some(t=>t.clip);}
 function dawFmtPos(sec){const bb=TransportMath.barBeatAt(sec,daw.bpm);
  const m=Math.floor(sec/60),ss=(sec%60).toFixed(1).padStart(4,"0");
  return "Bar "+bb.bar+" · Beat "+bb.beat+" · "+m+":"+ss;}
-function dawRenderRuler(){const r=$("dawRuler");if(!r||!r.appendChild)return;r.innerHTML="";
+function dawRenderRuler(){const r=$("dawRuler");if(!r||!r.appendChild)return;r.innerHTML="";const labelEvery=daw.bars>8?2:1;
  for(let bar=0;bar<daw.bars;bar++){for(let beat=0;beat<4;beat++){
   const pct=(bar*4+beat)/(daw.bars*4)*100;const tick=document.createElement("i");
   tick.className=beat===0?"bar":"";tick.style.left=pct+"%";r.appendChild(tick);
-  if(beat===0){const lab=document.createElement("span");lab.textContent=String(bar+1);lab.style.left=pct+"%";r.appendChild(lab);}}}}
+  if(beat===0&&bar%labelEvery===0){const lab=document.createElement("span");lab.textContent=String(bar+1);lab.style.left=pct+"%";r.appendChild(lab);}}}}
 function dawDrawWave(canvas,buf){if(!canvas||!canvas.getContext)return;
  const g=canvas.getContext("2d");if(!g)return;const W=canvas.width=480,H=canvas.height=84;
  g.clearRect(0,0,W,H);g.strokeStyle="#57d7ff";g.beginPath();
@@ -977,7 +992,7 @@ function dawAssignClip(buf,name){const t=daw.tracks.find(x=>x.arm)||daw.tracks[0
  log("DAW clip on "+t.name+": "+name+" ("+buf.duration.toFixed(2)+" s)","ok");
  dawState("Ready · clip on "+t.name+" · press Play or Space");}
 $("dawPlay").addEventListener("click",()=>daw.playing?dawPause():dawPlay());
-$("dawStop").addEventListener("click",()=>{dawPause(false);daw.pos=0;dawUpdatePlayhead();dawState("Stopped · Bar 1");log("DAW stopped");});
+$("dawStop").addEventListener("click",()=>{stopPlay();dawPause(false);daw.pos=0;dawUpdatePlayhead();dawState("Stopped · Bar 1");log("DAW stopped");});
 $("dawStart").addEventListener("click",()=>dawSeek(0));
 if($("loopLock"))$("loopLock").addEventListener("change",e=>{daw.loopLock=!!e.target.checked;
  if(daw.loopLock)$("dawPlay").disabled=false;
@@ -1176,7 +1191,7 @@ $("projSave").addEventListener("click",async()=>{
     log("Project save: "+note,"warn");
   }
   downloadBlob(new Blob([text],{type:"application/json"}),"flowdaw-project.json");
-  $("projState").textContent="Saved "+text.length+" bytes · "+note;
+  unsavedChanges=false;$("projState").textContent="Saved "+text.length+" bytes · "+note;
   log("Project saved: flowdaw-project.json ("+text.length+" bytes, schema v2, "+note+")","ok");}
  catch(err){log("ERROR saving project: "+err.message,"bad");}
  btn.disabled=false;});
@@ -1253,8 +1268,10 @@ renderMixer();renderPiano();renderSequencer();
  let storage=null; try{storage=window.localStorage;}catch(e){}
  const boot=(typeof FlowDAWValidation!=="undefined")
    ? FlowDAWValidation.createSafeBoot({storage:storage}) : null;
+ window.__boot=boot;
+ window.updateSafeBootHeader=()=>{if(sbEl&&boot)sbEl.textContent=boot.statusLine()+(boot.safeMode?" — safe mode: features still load, faults named in log":"");};
  if(boot){(window.__faults||[]).forEach(f=>boot.captureError(new Error(f.message),f.source));
-   if(sbEl)sbEl.textContent=boot.statusLine()+(boot.safeMode?" — safe mode: features still load, faults named in log":"");}
+   window.updateSafeBootHeader();}
  else if(sbEl)sbEl.textContent="SafeBoot: validation module failed to load (named fault, shell intact)";
  const btn=$("validate");
  if(btn)btn.addEventListener("click",async()=>{
@@ -1280,7 +1297,7 @@ renderMixer();renderPiano();renderSequencer();
        r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad");
   };
   if(boot){const done=await boot.safeLazy(run,null,"validation");
-    if(done===null){res.textContent="Validation failed — fault recorded";if(sbEl)sbEl.textContent=boot.statusLine();}}
+    if(done===null){res.textContent="Validation failed — fault recorded";window.updateSafeBootHeader();}}
   else run();
  });
 })();
@@ -1291,8 +1308,8 @@ renderMixer();renderPiano();renderSequencer();
    log line, never the shell. */
 (function(){
  let storage=null; try{storage=window.localStorage;}catch(e){}
- const boot=(typeof FlowDAWValidation!=="undefined")
-   ? FlowDAWValidation.createSafeBoot({storage:storage}) : null;
+ const boot=window.__boot||((typeof FlowDAWValidation!=="undefined")
+   ? FlowDAWValidation.createSafeBoot({storage:storage}) : null);
  function safe(name,fn){return async function(ev){
    /* S3 interim: busy affordance + paint yield. The render itself is
       still an offline sync block on long files — labelled, not claimed
@@ -1300,29 +1317,54 @@ renderMixer();renderPiano();renderSequencer();
    const btn=ev&&ev.currentTarget&&ev.currentTarget.tagName==="BUTTON"?ev.currentTarget:null;
    const origText=btn?btn.textContent:"";
    if(btn){btn.disabled=true;btn.textContent="Working…";}
-   if(srcBuf&&srcBuf.duration>60)log(name+": long file ("+srcBuf.duration.toFixed(0)+" s) — offline render may freeze the tab for a while, not cancellable","warn");
+   if(srcBuf&&srcBuf.duration>60)log(name+": long file ("+srcBuf.duration.toFixed(0)+" s) — Apply renders queue in worker when available (Cancel in section 12); scans/validation may pause the tab","warn");
    await new Promise(r=>setTimeout(r,30));
    try{
-     const run=async()=>fn(ev);
+     const run=async()=>{try{return await fn(ev);}catch(e){if(e&&e.code==="FLOWDAW_CANCELLED"){log(name+": queued Apply cancelled — output unchanged","warn");return;}throw e;}};
      if(boot){const done=await boot.safeLazy(run,null,name);
-       if(done===null){log("SafeBoot: "+name+" failed — fault recorded, shell intact","bad");
+       if(done===null){log("SafeBoot: "+name+" failed — fault recorded, shell intact","bad");if(window.updateSafeBootHeader)window.updateSafeBootHeader();
          const el=$(name+"State")||$(name+"Out")||$(name+"Result");
          if(el)el.textContent=name+" failed — see error log";}}
      else{try{await run();}catch(e){log("ERROR "+name+": "+e.message,"bad");}}
    }finally{if(btn){btn.disabled=false;btn.textContent=origText;}}
  };}
- let applyRunner=null,applyToken=null;
+ /* Worker Apply queue: every Apply handler routes through runJob.
+    Lock: while any queued job runs, Apply/load/process controls are
+    disabled (previous disabled state restored exactly) so renders
+    cannot interleave or swap source mid-job; Cancel stays live.
+    Fallback map = the identical sync calls, labelled main-thread. */
+ let applyRunner=null;const applyTokens=new Set();
+ const APPLY_LOCK_IDS=["finishApply","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process"];
+ let applyLockDepth=0,applyLockPrev=null;
+ async function withApplyLock(fn){
+   if(applyLockDepth===0){applyLockPrev={};
+     for(const id of APPLY_LOCK_IDS){const el=$(id);if(el){applyLockPrev[id]=!!el.disabled;el.disabled=true;}}}
+   applyLockDepth++;
+   try{return await fn();}
+   finally{applyLockDepth--;
+     if(applyLockDepth===0&&applyLockPrev){for(const id of APPLY_LOCK_IDS){const el=$(id);
+       if(el&&id in applyLockPrev)el.disabled=applyLockPrev[id];}applyLockPrev=null;}}}
  async function runJob(name,args,fallback){
+   return withApplyLock(async()=>{
    if(typeof FlowDAWWorker==="undefined"||typeof location==="undefined"||!/^https?:$/.test(location.protocol))return fallback(...args);
    if(!applyRunner){const cfg=FlowDAWWorker.applyJobConfig(new URL(".",location.href).href);
-     applyRunner=FlowDAWWorker.createWorkerRunner({...cfg,fallback:{finish:(...a)=>FlowDAWFinish.applyFinish(...a),spectral:(...a)=>FlowDAWSpectralLimiter.process(...a)}});}
-   applyToken=FlowDAWWorker.createCancelToken();
+     applyRunner=FlowDAWWorker.createWorkerRunner({...cfg,fallback:{
+       finish:(...a)=>FlowDAWFinish.applyFinish(...a),spectral:(...a)=>FlowDAWSpectralLimiter.process(...a),
+       codecNotch:(...a)=>FlowDAWCodec.applyNotchFilterbank(...a),reverb:(...a)=>FlowDAWReverb3.render(...a),
+       grab:(...a)=>FlowDAWGrabEq.applyBands(...a),repair:(...a)=>FlowDAWRepair.repair(...a),
+       trackFx:(...a)=>FlowDAWStudio.trackFx(...a),waveformEdit:(...a)=>FlowDAWStudio.waveformEdit(...a),
+       density:(...a)=>FlowDAWDensity.process(...a),learnProfile:(...a)=>FlowDAWLearn.profile(...a),
+       learnEq:(...a)=>FlowDAWLearn.applyEq(...a),width:(...a)=>FlowDAWWidth.microDetune(...a),
+       widthShimmer:(...a)=>FlowDAWWidth.shimmer(...a),vocal:(...a)=>FlowDAWVocal.apply(...a),
+       subComp:(...a)=>FlowDAWSubComp.process(...a),airComp:(...a)=>FlowDAWSubComp.processAir(...a),
+       sidechain:(...a)=>FlowDAWSidechainEq.process(...a),autoOptimal:(...a)=>FlowDAWAutoOptimal.runAutoOptimal(...a),layers:(...a)=>FlowDAWLayers.separate(...a)}});}
+   const token=FlowDAWWorker.createCancelToken();applyTokens.add(token);
    const st=$("rtState");if(st)st.textContent="Queued Apply: "+name+" running (phase progress, no fake %)…";
-   try{const r=await applyRunner.run(name,args,{token:applyToken,onProgress:p=>{if(st)st.textContent="Queued Apply: "+name+" "+p.phase+" · mode "+applyRunner.mode();}});
+   try{const r=await applyRunner.run(name,args,{token:token,onProgress:p=>{if(st)st.textContent="Queued Apply: "+name+" "+p.phase+" · mode "+applyRunner.mode();}});
      if(st)st.textContent="Queued Apply: "+name+" done · mode "+applyRunner.mode()+(applyRunner.workerUsed()?" (worker proven)":" (main-thread fallback)");
-     return r;}finally{applyToken=null;}
- }
- if($("queueCancel"))$("queueCancel").addEventListener("click",()=>{if(applyToken){applyToken.cancel();log("Queued Apply cancel requested","warn");}else log("Queued Apply: nothing running","warn");});
+     return r;}finally{applyTokens.delete(token);}
+   });}
+ if($("queueCancel"))$("queueCancel").addEventListener("click",()=>{if(applyTokens.size){applyTokens.forEach(t=>t.cancel());log("Queued Apply cancel requested","warn");}else log("Queued Apply: nothing running","warn");});
  function srcChans(){if(!srcBuf)return null;const c=[];
    for(let i=0;i<srcBuf.numberOfChannels;i++)c.push(srcBuf.getChannelData(i));
    return{chans:c,sr:srcBuf.sampleRate};}
@@ -1405,9 +1447,9 @@ renderMixer();renderPiano();renderSequencer();
      $("codecNotch").disabled=true;
      log("Codec scan: no artifact series detected","ok");
    }}));
- if($("codecNotch"))$("codecNotch").addEventListener("click",safe("codec",()=>{
+ if($("codecNotch"))$("codecNotch").addEventListener("click",safe("codec",async()=>{
    const src=srcChans();if(!src||!codecDet||!codecDet.detected)return;
-   const r=FlowDAWCodec.applyNotchFilterbank(src.chans,src.sr,codecDet.harmonics,{depthDb:18});
+   const r=await runJob("codecNotch",[src.chans,src.sr,codecDet.harmonics,{depthDb:18}],(...a)=>FlowDAWCodec.applyNotchFilterbank(...a));
    outChannels=r.channels.map(c=>Float32Array.from(c));outSr=src.sr;exportOverrideArmed=false;
    const st=stats(outChannels);showMeter("mOut","bOut",st.peak);
    $("mRms").textContent=fmtDb(dbAmp(st.rms));$("mClip").textContent="— (not via Stage 7)";
@@ -1443,7 +1485,15 @@ renderMixer();renderPiano();renderSequencer();
    log("Oscillator preview: "+$("oscWave").value+" "+freq+"Hz","ok");
  }));
  /* Pass 2: spectral limiter, reverb3, grab EQ, layers, repair, studio */
- function setOut(chans,sr,label){outChannels=chans.map(c=>Float32Array.from(c));outSr=sr;exportOverrideArmed=false;
+ let undoStack=[];
+ function markStale(why){["finishState","validateResult","healthOut"].forEach(id=>{const el=$(id);if(el&&!/stale/i.test(el.textContent))el.textContent+=" · stale ("+why+")";});}
+ window.__markStale=markStale;
+ if($("undoOut"))$("undoOut").addEventListener("click",()=>{const prev=undoStack.pop();if(!prev)return;
+   outChannels=prev.chans;outSr=prev.sr;const st=stats(outChannels);showMeter("mOut","bOut",st.peak);
+   $("mRms").textContent=fmtDb(dbAmp(st.rms));$("undoOut").disabled=!undoStack.length;
+   log("Undo Apply: restored previous processed output ("+prev.label+")","ok");markStale("undo");});
+ function setOut(chans,sr,label){if(outChannels){undoStack.push({chans:outChannels,sr:outSr,label:label});if(undoStack.length>8)undoStack.shift();if($("undoOut"))$("undoOut").disabled=false;}
+   outChannels=chans.map(c=>Float32Array.from(c));outSr=sr;exportOverrideArmed=false;markStale("new output");
    const st=stats(outChannels);showMeter("mOut","bOut",st.peak);
    $("mRms").textContent=fmtDb(dbAmp(st.rms));$("mClip").textContent="— (not via Stage 7)";
    $("playOut").disabled=false;$("download").disabled=false;
@@ -1469,14 +1519,15 @@ renderMixer();renderPiano();renderSequencer();
    $("specState").textContent="Applied "+r.mode+" on "+base.label;
    log("Spectral limiter "+r.mode+" maxGR "+Math.max(...gr).toFixed(2)+"dB makeup "+r.makeupDb.toFixed(2)+"dB","ok");
  }));
- if($("rvApply"))$("rvApply").addEventListener("click",safe("rv",()=>{
+ if($("rvApply"))$("rvApply").addEventListener("click",safe("rv",async()=>{
    if(typeof FlowDAWReverb3==="undefined")throw new Error("reverb3 module missing");
    const base=baseChans();if(!base){$("rvState").textContent="Load audio first";return;}
    const L=base.chans[0],R=base.chans[1]||base.chans[0];
-   const r=FlowDAWReverb3.render(Float64Array.from(L),Float64Array.from(R),base.sr,
+   const r=await runJob("reverb",[Float64Array.from(L),Float64Array.from(R),base.sr,
      {earlyLevel:Number($("rvEarly").value)/100,lateLevel:Number($("rvLate").value)/100,
       subLevel:Number($("rvSub").value)/100,lateDecaySec:Number($("rvDecay").value),dryLevel:1,
-      decayRateEq:[0,1,2,3,4,5].map(i=>Number(($("decayEq"+i)||{}).value)||1)});
+      decayRateEq:[0,1,2,3,4,5].map(i=>Number(($("decayEq"+i)||{}).value)||1)}],
+     (...a)=>FlowDAWReverb3.render(...a));
    setOut([r.left,r.right],base.sr,"Tri-engine reverb");
    $("rvState").textContent="Applied: early "+$("rvEarly").value+" late "+$("rvLate").value+
      " sub "+$("rvSub").value+" decay "+$("rvDecay").value+"s decayEQ ["+r.options.decayRateEq.join(",")+"] peak "+r.peak.toFixed(3)+" latency "+r.latencySamples+" samples";
@@ -1510,18 +1561,19 @@ renderMixer();renderPiano();renderSequencer();
  document.querySelectorAll("[data-snap-recall]").forEach(b=>b.addEventListener("click",safe("grab",()=>{
    if(!grabEq||!grabEq.recallSnapshot(b.dataset.snapRecall)){log("Grab EQ snapshot "+b.dataset.snapRecall+" empty","warn");return;}
    grabList();log("Grab EQ snapshot "+b.dataset.snapRecall+" recalled","ok");})));
- if($("grabApply"))$("grabApply").addEventListener("click",safe("grab",()=>{
+ if($("grabApply"))$("grabApply").addEventListener("click",safe("grab",async()=>{
    const base=baseChans();if(!base){$("grabState").textContent="Load audio first";return;}
    const eq=ensureGrab(base.sr);
    if(!eq.listBands().length){$("grabState").textContent="Click spectrum to grab a band first";return;}
-   setOut(base.chans.map(c=>eq.process(Float64Array.from(c))),base.sr,"Grab EQ");
+   setOut(await runJob("grab",[base.chans.map(c=>Float64Array.from(c)),base.sr,eq.listBands()],
+     (...a)=>FlowDAWGrabEq.applyBands(...a)),base.sr,"Grab EQ");
    log("Grab EQ applied "+eq.listBands().length+" bands","ok");
  }));
  let layerChans=null,layerSr=48000;
- if($("layersRun"))$("layersRun").addEventListener("click",safe("layers",()=>{
+ if($("layersRun"))$("layersRun").addEventListener("click",safe("layers",async()=>{
    if(typeof FlowDAWLayers==="undefined")throw new Error("layers module missing");
    const base=baseChans();if(!base){$("layersState").textContent="Load audio first";return;}
-   const r=FlowDAWLayers.separate(Float64Array.from(base.chans[0]),{});
+   const r=await runJob("layers",[Float64Array.from(base.chans[0]),{}],(...a)=>FlowDAWLayers.separate(...a));
    if(!r){$("layersState").textContent="Separation fail-closed";return;}
    layerChans=r;layerSr=base.sr;
    ["layerTonal","layerTransient","layerNoise"].forEach(id=>$(id).disabled=false);
@@ -1542,11 +1594,12 @@ renderMixer();renderPiano();renderSequencer();
      " · score "+a.score.toFixed(2);
    log("Repair scan score "+a.score.toFixed(2)+" "+a.issues.filter(i=>i.confidence>=0.35).map(i=>i.type).join(","),"ok");
  }));
- if($("repairApply"))$("repairApply").addEventListener("click",safe("repair",()=>{
+ if($("repairApply"))$("repairApply").addEventListener("click",safe("repair",async()=>{
    const base=baseChans();if(!base){$("repairState").textContent="Load audio first";return;}
-   const inten=$("repairIntensity").value,results=[];
-   const chans=base.chans.map(c=>{const r=FlowDAWRepair.repair(Float64Array.from(c),base.sr,inten,{});
-     results.push(r);return r?r.samples:c;});
+   const inten=$("repairIntensity").value,results=[],chans=[];
+   await withApplyLock(async()=>{for(const c of base.chans){
+     const r=await runJob("repair",[Float64Array.from(c),base.sr,inten,{}],(...a)=>FlowDAWRepair.repair(...a));
+     results.push(r);chans.push(r?r.samples:c);}});
    const r0=results[0];
    if(r0&&r0.applied)setOut(chans,base.sr,"Repair "+inten);
    $("repairState").textContent=r0?("Repair "+inten+": "+r0.reason):"Repair fail-closed";
@@ -1559,19 +1612,22 @@ renderMixer();renderPiano();renderSequencer();
    $("modalState").textContent="Playing modal "+r.freq+" Hz peak "+r.peak.toFixed(2);
    log("Modal instrument "+r.freq+"Hz","ok");
  }));
- if($("fxApply"))$("fxApply").addEventListener("click",safe("fx",()=>{
+ if($("fxApply"))$("fxApply").addEventListener("click",safe("fx",async()=>{
    const base=baseChans();if(!base){$("fxState").textContent="Load audio first";return;}
    const opts={cutoffHz:Number($("fxCutoff").value),drive:Number($("fxDrive").value),
      delayMs:Number($("fxDelay").value),delayMix:Number($("fxMix").value)/100};
-   setOut(base.chans.map(c=>FlowDAWStudio.trackFx(Float64Array.from(c),base.sr,opts).samples),base.sr,"Track FX");
+   const fxChans=[];await withApplyLock(async()=>{for(const c of base.chans)
+     fxChans.push((await runJob("trackFx",[Float64Array.from(c),base.sr,opts],(...a)=>FlowDAWStudio.trackFx(...a))).samples);});
+   setOut(fxChans,base.sr,"Track FX");
    $("fxState").textContent="Applied cutoff "+opts.cutoffHz+" drive "+opts.drive+" delay "+opts.delayMs+"ms mix "+$("fxMix").value+"%";
    log("Track FX applied","ok");
  }));
- if($("editApply"))$("editApply").addEventListener("click",safe("edit",()=>{
+ if($("editApply"))$("editApply").addEventListener("click",safe("edit",async()=>{
    const base=baseChans();if(!base){$("editState").textContent="Load audio first";return;}
    const opts={startFrac:Number($("editStart").value)/100,endFrac:Number($("editEnd").value)/100,
      fadeFrac:Number($("editFade").value)/100,reverse:$("editReverse").checked,normalize:$("editNormalize").checked};
-   const rs=base.chans.map(c=>FlowDAWStudio.waveformEdit(Float64Array.from(c),opts));
+   const rs=[];await withApplyLock(async()=>{for(const c of base.chans)
+     rs.push(await runJob("waveformEdit",[Float64Array.from(c),opts],(...a)=>FlowDAWStudio.waveformEdit(...a)));});
    setOut(rs.map(r=>r.samples),base.sr,"Waveform edit");
    $("editState").textContent="Edited "+rs[0].samples.length+" samples, peak "+rs[0].peak.toFixed(3)+
      ", normalize gain "+rs[0].normalizeGainDb.toFixed(2)+" dB";
@@ -1594,11 +1650,12 @@ renderMixer();renderPiano();renderSequencer();
      " · critical latency "+r.criticalLatencySamples+" samples (planner only, renders no audio)";
    log("DAG plan "+r.order.join(">")+" criticalLatency "+r.criticalLatencySamples,"ok");
  }));
- if($("densityApply"))$("densityApply").addEventListener("click",safe("density",()=>{
+ if($("densityApply"))$("densityApply").addEventListener("click",safe("density",async()=>{
    if(typeof FlowDAWDensity==="undefined")throw new Error("density module missing");
    const base=baseChans();if(!base){$("densityState").textContent="Load audio first";return;}
-   const r=FlowDAWDensity.process(base.chans.map(c=>Float64Array.from(c)),base.sr,
-     {amount:Number($("densityAmt").value),voicing:$("densityVoicing").value});
+   const r=await runJob("density",[base.chans.map(c=>Float64Array.from(c)),base.sr,
+     {amount:Number($("densityAmt").value),voicing:$("densityVoicing").value}],
+     (...a)=>FlowDAWDensity.process(...a));
    if(!r.applied){$("densityState").textContent="Density fail-closed / amount 0 dry";return;}
    setOut(r.channels,base.sr,"Density "+r.stats.voicing);
    $("densityState").textContent="Applied "+r.stats.voicing+" amount "+r.stats.amount+
@@ -1607,10 +1664,10 @@ renderMixer();renderPiano();renderSequencer();
    log("Density "+r.stats.voicing+" rmsGain "+r.stats.rmsGainDb.toFixed(2)+"dB peakDelta "+r.stats.peakDeltaDb.toFixed(2)+"dB","ok");
  }));
  let learnRefs=[],learnChain=null;
- if($("learnRef"))$("learnRef").addEventListener("click",safe("learn",()=>{
+ if($("learnRef"))$("learnRef").addEventListener("click",safe("learn",async()=>{
    if(typeof FlowDAWLearn==="undefined")throw new Error("learn module missing");
    const base=baseChans();if(!base){$("learnState").textContent="Load audio first";return;}
-   const prof=FlowDAWLearn.profile(base.chans.map(c=>Float64Array.from(c)),base.sr);
+   const prof=await runJob("learnProfile",[base.chans.map(c=>Float64Array.from(c)),base.sr],(...a)=>FlowDAWLearn.profile(...a));
    if(!prof){$("learnState").textContent="Profile fail-closed (silence/too short)";return;}
    if(learnRefs.length>=3)learnRefs.shift();
    learnRefs.push(prof);
@@ -1619,14 +1676,15 @@ renderMixer();renderPiano();renderSequencer();
      " · vocal-band "+prof.vocalRatioDb.toFixed(1)+" dB · RMS "+prof.rmsDb.toFixed(1)+" dB (RMS, not LUFS)";
    log("Learn reference "+learnRefs.length+" crest "+prof.crestDb.toFixed(2),"ok");
  }));
- if($("learnApply"))$("learnApply").addEventListener("click",safe("learn",()=>{
+ if($("learnApply"))$("learnApply").addEventListener("click",safe("learn",async()=>{
    const base=baseChans();if(!base){$("learnState").textContent="Load audio first";return;}
    if(!learnRefs.length){$("learnState").textContent="Learn a reference first";return;}
-   const src=FlowDAWLearn.profile(base.chans.map(c=>Float64Array.from(c)),base.sr);
+   const src=await runJob("learnProfile",[base.chans.map(c=>Float64Array.from(c)),base.sr],(...a)=>FlowDAWLearn.profile(...a));
    const target=FlowDAWLearn.blendProfiles(learnRefs.map(p=>({profile:p,weight:1})));
    if(!src||!target){$("learnState").textContent="Learn fail-closed";return;}
    learnChain=FlowDAWLearn.buildChain(src,target,{amount:Number($("learnAmt").value)/100});
-   setOut(FlowDAWLearn.applyEq(base.chans.map(c=>Float64Array.from(c)),base.sr,learnChain.eqBands),base.sr,"Learn EQ");
+   setOut(await runJob("learnEq",[base.chans.map(c=>Float64Array.from(c)),base.sr,learnChain.eqBands],
+     (...a)=>FlowDAWLearn.applyEq(...a)),base.sr,"Learn EQ");
    $("learnState").textContent="Chain "+learnChain.steps.map(x=>x.type).join(" -> ")+
      " · EQ "+learnChain.eqBands.map(b=>Math.round(b.freq)+"Hz "+b.gainDb.toFixed(1)+"dB").join(", ")+
      " · dynamics thr "+learnChain.dynamics.thresholdDb.toFixed(1)+" ratio "+learnChain.dynamics.ratio.toFixed(1)+
@@ -1664,17 +1722,18 @@ renderMixer();renderPiano();renderSequencer();
  if($("decayFlat"))$("decayFlat").addEventListener("click",safe("decay",()=>{
    [0,1,2,3,4,5].forEach(i=>{if($("decayEq"+i))$("decayEq"+i).value="1";});
    log("Decay Rate EQ reset flat (bit-identical pin)","ok");}));
- if($("widthApply"))$("widthApply").addEventListener("click",safe("width",()=>{
+ if($("widthApply"))$("widthApply").addEventListener("click",safe("width",async()=>{
    if(typeof FlowDAWWidth==="undefined")throw new Error("width module missing");
    const base=baseChans();if(!base){$("widthState").textContent="Load audio first";return;}
    const L=base.chans[0],R=base.chans[1]||base.chans[0];
    const mid=Float32Array.from(L,(v,i)=>(v+R[i])/2);
    const amt=Number($("widthAmt").value)/100,cents=Number($("widthCents").value);
-   let r=FlowDAWWidth.microDetune(mid,base.sr,{amount:amt,cents:cents});
-   const shim=Number($("widthShimmer").value)/100;
-   if(shim>0){const sL=FlowDAWWidth.shimmer(r.left,base.sr,{amount:shim});
-     const sR=FlowDAWWidth.shimmer(r.right,base.sr,{amount:shim});
-     r={left:sL.left,right:sR.right,latencySamples:r.latencySamples+sL.latencySamples};}
+   const shim=Number($("widthShimmer").value)/100;let r=null;
+   await withApplyLock(async()=>{
+     r=await runJob("width",[mid,base.sr,{amount:amt,cents:cents}],(...a)=>FlowDAWWidth.microDetune(...a));
+     if(shim>0){const sL=await runJob("widthShimmer",[r.left,base.sr,{amount:shim}],(...a)=>FlowDAWWidth.shimmer(...a));
+       const sR=await runJob("widthShimmer",[r.right,base.sr,{amount:shim}],(...a)=>FlowDAWWidth.shimmer(...a));
+       r={left:sL.left,right:sR.right,latencySamples:r.latencySamples+sL.latencySamples};}});
    const m=FlowDAWWidth.measure(r.left,r.right);
    setOut([r.left,r.right],base.sr,"Width");
    $("widthState").textContent="Applied amount "+$("widthAmt").value+"% cents "+cents+
@@ -1690,12 +1749,13 @@ renderMixer();renderPiano();renderSequencer();
    $("vocalPresence").value=String(c.presenceDb);$("vocalMakeup").value=String(c.makeupDb);
    $("vocalState").textContent=c.style+" chain: "+c.steps.join(" -> ")+" (editable)";
  }));
- if($("vocalApply"))$("vocalApply").addEventListener("click",safe("vocal",()=>{
+ if($("vocalApply"))$("vocalApply").addEventListener("click",safe("vocal",async()=>{
    if(typeof FlowDAWVocal==="undefined")throw new Error("vocal module missing");
    const base=baseChans();if(!base){$("vocalState").textContent="Load audio first";return;}
-   const r=FlowDAWVocal.apply(base.chans.map(c=>Float64Array.from(c)),base.sr,$("vocalStyle").value,
+   const r=await runJob("vocal",[base.chans.map(c=>Float64Array.from(c)),base.sr,$("vocalStyle").value,
      {thresholdDb:Number($("vocalThr").value),ratio:Number($("vocalRatio").value),
-      presenceDb:Number($("vocalPresence").value),makeupDb:Number($("vocalMakeup").value)});
+      presenceDb:Number($("vocalPresence").value),makeupDb:Number($("vocalMakeup").value)}],
+     (...a)=>FlowDAWVocal.apply(...a));
    setOut(r.channels,base.sr,"Vocal Assistant "+r.chain.style);
    $("vocalState").textContent="Applied "+r.chain.style+": "+r.chain.steps.join(" -> ")+
      " · measured GR max "+r.stats.grMaxDb.toFixed(1)+" dB peak "+r.stats.peakIn.toFixed(3)+
@@ -1704,14 +1764,14 @@ renderMixer();renderPiano();renderSequencer();
  }));
 
  /* Removal compensation: sub 30Hz + air 16kHz (Manager rules) */
- function compApply(kind){
+ async function compApply(kind){
    if(typeof FlowDAWSubComp==="undefined")throw new Error("subcomp module missing");
    const base=baseChans();const st=$(kind+"State");
    if(!base){st.textContent="Load audio first";return;}
    const chans=base.chans.map(c=>Float64Array.from(c));
    const r=kind==="sub"
-     ?FlowDAWSubComp.process(chans,base.sr,{cutoffHz:Number($("subCut").value),amount:Number($("subAmt").value)/100,ceilingDb:-1})
-     :FlowDAWSubComp.processAir(chans,base.sr,{cutoffHz:Number($("airCut").value),amount:Number($("airAmt").value)/100,ceilingDb:-1});
+     ?await runJob("subComp",[chans,base.sr,{cutoffHz:Number($("subCut").value),amount:Number($("subAmt").value)/100,ceilingDb:-1}],(...a)=>FlowDAWSubComp.process(...a))
+     :await runJob("airComp",[chans,base.sr,{cutoffHz:Number($("airCut").value),amount:Number($("airAmt").value)/100,ceilingDb:-1}],(...a)=>FlowDAWSubComp.processAir(...a));
    setOut(r.channels,base.sr,kind==="sub"?"Sub removal + compensation":"Air removal + compensation");
    const q=r.report,f=v=>v.toFixed(1);
    st.textContent=q.gate.verdict+" · removed RMS "+q.removedRms.toFixed(3)+
@@ -1758,7 +1818,7 @@ renderMixer();renderPiano();renderSequencer();
        const y=14+Math.min(24,-v)/24*(H-24);x===0?g.moveTo(x,y):g.lineTo(x,y);}
      g.stroke();g.fillStyle=colors[bi%4];
      g.fillText("B"+(bi+1)+" "+Math.round(b.freq)+"Hz "+b.source+" max "+b.grMaxDb.toFixed(1)+"dB",8+bi*175,26);});}
- if($("scApply"))$("scApply").addEventListener("click",safe("sc",()=>{
+ if($("scApply"))$("scApply").addEventListener("click",safe("sc",async()=>{
    if(typeof FlowDAWSidechainEq==="undefined")throw new Error("sidechain-eq module missing");
    const base=baseChans();if(!base){$("scState").textContent="Load audio first (demo tone or upload above), then Apply";return;}
    const bands=[0,1,2,3].map(i=>({source:$("scSource"+i).value,
@@ -1774,8 +1834,10 @@ renderMixer();renderPiano();renderSequencer();
        :scKeyChans.map(c=>FlowDAWSidechainEq.resampleLinear(c,scKeySr,base.sr));
      keyNote=" external key "+scKeyName+(scKeySr===base.sr?"":" resampled "+scKeySr+"->"+base.sr+" Hz (linear)")+
        " "+(extKey[0].length/base.sr).toFixed(2)+"s vs audio "+(base.chans[0].length/base.sr).toFixed(2)+"s";}
-   const r=FlowDAWSidechainEq.process(base.chans.map(c=>Float64Array.from(c)),base.sr,
-     {bands:bands,globalSource:globalSource==="per-band"?undefined:globalSource,externalKey:extKey});
+   const r=await runJob("sidechain",[base.chans.map(c=>Float64Array.from(c)),base.sr,
+     {bands:bands,globalSource:globalSource==="per-band"?undefined:globalSource,externalKey:extKey,
+      lookaheadMs:Number($("scLookahead").value),externalKeyOffsetMs:Number($("scKeyOffset").value)}],
+     (...a)=>FlowDAWSidechainEq.process(...a));
    if(!r.applied){$("scState").textContent="Fail-closed: "+r.report.reason;log("Sidechain Dynamic EQ "+r.report.reason,"warn");return;}
    setOut(r.channels,base.sr,"Sidechain Dynamic EQ");
    drawScGr(r.report);
@@ -1786,8 +1848,63 @@ renderMixer();renderPiano();renderSequencer();
    const anyGr=r.report.bands.some(b=>b.grMaxDb<0);
    $("scState").textContent="Applied on "+base.label+" · "+r.report.reason+keyNote+
      (anyGr?"":" · no band ducked (identity output — check source/threshold/key)")+
+     " · lookahead "+r.report.lookaheadMs+" ms · ext key offset "+r.report.externalKeyOffsetMs+" ms"+
      " · peak "+r.report.peakIn.toFixed(3)+" -> "+r.report.peakOut.toFixed(3)+" · latency 0";
    log("Sidechain Dynamic EQ applied: "+r.report.bands.map(b=>"B"+(b.index+1)+" "+b.source+" GRmax "+b.grMaxDb.toFixed(2)+"dB").join(" · "),"ok");}));
+
+ /* AUTO OPTIMAL: optimal defaults on load + one-button hierarchy */
+ let autoResult=null;
+ if(typeof FlowDAWAutoOptimal!=="undefined"){
+   const applied=FlowDAWAutoOptimal.applyOptimalDefaults(id=>$(id));
+   if($("gainVal"))$("gainVal").textContent=Number($("gain").value).toFixed(2)+" dB";
+   if($("driveVal"))$("driveVal").textContent=Number($("drive").value).toFixed(2)+(Number($("drive").value)===0?" (bypass)":"");
+   if($("spaceWetVal"))$("spaceWetVal").textContent=$("spaceWet").value+"%";
+   if($("finishVal"))$("finishVal").textContent=$("finishAmt").value;
+   log("Optimal defaults applied on load ("+applied.length+" controls): gain -1 dB, drive 0 bypass, specDrive 0, width 35%/9c, space 12%, FINISH 50 (-14 LUFS target)","ok");
+ }
+ if($("autoCancel"))$("autoCancel").addEventListener("click",()=>{
+   if(applyTokens.size){applyTokens.forEach(t=>t.cancel());log("AUTO OPTIMAL cancel requested","warn");}
+   else log("AUTO OPTIMAL: nothing running","warn");});
+ if($("autoOptimal"))$("autoOptimal").addEventListener("click",safe("auto",async()=>{
+   if(typeof FlowDAWAutoOptimal==="undefined")throw new Error("auto-optimal module missing");
+   const src=srcChans();
+   if(!src){$("autoState").textContent="Load audio first (demo tone or WAV).";log("AUTO OPTIMAL: no audio loaded","warn");return;}
+   const chans=src.chans.slice(0,2).map(c=>Float64Array.from(c));
+   if(chans.length<2)chans.push(Float64Array.from(chans[0]));
+   $("autoState").textContent="AUTO OPTIMAL running in worker queue (stage progress in section 12, Cancel above)…";
+   $("autoStages").innerHTML="";
+   const r=await runJob("autoOptimal",[chans,src.sr,{targetLufs:-14,ceilingDb:-1}],
+     (...a)=>FlowDAWAutoOptimal.runAutoOptimal(...a));
+   autoResult=r;
+   finishChans=r.channels.map(c=>Float32Array.from(c));finishSr=src.sr;
+   setOut(r.channels,src.sr,"AUTO OPTIMAL");
+   $("autoPlayAB").disabled=false;$("autoPlayOut").disabled=false;
+   const ol=$("autoStages");ol.innerHTML="";
+   for(const st of r.stages){const li=document.createElement("li");
+     li.textContent="["+st.tier+"] "+st.label+" — "+st.decision+
+       " · score "+st.scoreBefore.toFixed(3)+" → "+st.scoreAfter.toFixed(3)+
+       " · LUFS "+st.before.loudnessDb.toFixed(2)+" → "+st.after.loudnessDb.toFixed(2)+
+       " · TP "+st.after.truePeakDb.toFixed(2)+" dBTP"+
+       (st.detail?" · "+st.detail:"")+(st.reason&&st.decision!=="applied"?" · "+st.reason:"");
+     ol.appendChild(li);
+     log("AUTO ["+st.tier+"] "+st.id+" "+st.decision+" score "+st.scoreBefore.toFixed(3)+"->"+st.scoreAfter.toFixed(3)+(st.detail?" "+st.detail:""),st.decision==="applied"?"ok":"warn");}
+   const msg="AUTO OPTIMAL done: LUFS "+r.input.loudnessDb.toFixed(2)+" → "+r.output.loudnessDb.toFixed(2)+
+     " (target -14, measured) · TP "+r.output.truePeakDb.toFixed(2)+" dBTP · score "+
+     r.scoreBefore.toFixed(3)+" → "+r.scoreAfter.toFixed(3)+
+     " · A/B original gain "+(r.abOriginalGainDb>=0?"+":"")+r.abOriginalGainDb.toFixed(2)+" dB (loudness-matched)";
+   $("autoState").textContent=msg;log(msg,"ok");
+ }));
+ if($("autoPlayOut"))$("autoPlayOut").addEventListener("click",safe("auto",()=>{
+   if(!autoResult){log("AUTO: run AUTO OPTIMAL first","warn");return;}
+   playChans(autoResult.channels,autoResult.sampleRate);
+   $("autoState").textContent="Playing AUTO result";}));
+ if($("autoPlayAB"))$("autoPlayAB").addEventListener("click",safe("auto",()=>{
+   const src=srcChans();
+   if(!autoResult||!src){log("AUTO A/B: run AUTO OPTIMAL first","warn");return;}
+   const g=Math.pow(10,autoResult.abOriginalGainDb/20);
+   playChans(src.chans.slice(0,2).map(c=>Float32Array.from(c,v=>v*g)),src.sr);
+   $("autoState").textContent="Playing original loudness-matched ("+
+     (autoResult.abOriginalGainDb>=0?"+":"")+autoResult.abOriginalGainDb.toFixed(2)+" dB)";}));
 
  /* Realtime preview wiring */
  let rtChain=null,rtBypassed=false;
@@ -1796,7 +1913,7 @@ renderMixer();renderPiano();renderSequencer();
    const base=baseChans();if(!base){$("rtState").textContent="Load audio first";return;}
    const c=ctx();c.resume();
    if(rtChain)rtChain.dispose();
-   rtChain=FlowDAWRealtime.createInsertChain(c,{eq:{frequencyHz:Number($("rtEqFreq").value),gainDb:Number($("rtEqGain").value)},compressor:{thresholdDb:Number($("rtCompThr").value)}});
+   rtBypassed=false;rtChain=FlowDAWRealtime.createInsertChain(c,{eq:{frequencyHz:Number($("rtEqFreq").value),gainDb:Number($("rtEqGain").value)},compressor:{thresholdDb:Number($("rtCompThr").value)}});
    if(!rtChain){$("rtState").textContent="Realtime preview refused (invalid settings/context)";return;}
    const buf=c.createBuffer(base.chans.length,base.chans[0].length,base.sr);
    for(let i=0;i<base.chans.length;i++)buf.copyToChannel(Float32Array.from(base.chans[i],v=>Math.max(-1,Math.min(1,v))),i);
@@ -1809,12 +1926,15 @@ renderMixer();renderPiano();renderSequencer();
  }));
  if($("rtBypass"))$("rtBypass").addEventListener("click",safe("rt",()=>{
    if(!rtChain){$("rtState").textContent="Start preview first";return;}
-   rtBypassed=!rtBypassed;rtChain.setBypassed(rtBypassed);
+   rtBypassed=!rtBypassed;rtChain.setBypass(rtBypassed);
    $("rtState").textContent="Realtime preview "+(rtBypassed?"bypassed (click-free crossfade)":"active");
  }));
 
 })();
 
+let unsavedChanges=false;window.__markUnsaved=()=>{unsavedChanges=true;};
+window.addEventListener("beforeunload",e=>{if(unsavedChanges){e.preventDefault();e.returnValue="Unsaved FlowDAW changes (no autosave)";}});
+document.addEventListener("input",()=>{unsavedChanges=true;},true);
 log("FlowDAW DAW ready: transport, timeline, 4 tracks, mixer, piano roll, sequencer, project save/load/export. Generate the demo tone or upload a WAV.");
 </script>
 </body>

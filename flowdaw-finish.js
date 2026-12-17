@@ -193,9 +193,16 @@
       var gr = env > thr ? Math.pow(thr / env, 1 - 1 / m.glueRatio) : 1;
       L[i] *= gr; R[i] *= gr;
     }
-    var gainDb = 0;
-    if (isFinite(opts.inputLufs) && m.targetLufs !== null)
+    var gainDb = 0, headroomLimited = false;
+    if (isFinite(opts.inputLufs) && m.targetLufs !== null) {
       gainDb = clamp(m.targetLufs - opts.inputLufs, -12, 18);
+      // Reserve headroom: never gain past the TP ceiling; report
+      // when the LUFS target is unreachable at this crest factor
+      // instead of gaining then trimming it all back off.
+      var tpPre = oversampledPeakDb(L, R);
+      var maxGain = m.tpCeilingDb - tpPre;
+      if (gainDb > maxGain) { gainDb = Math.max(-12, maxGain); headroomLimited = true; }
+    }
     var g = Math.pow(10, gainDb / 20);
     for (i = 0; i < n; i++) { L[i] *= g; R[i] *= g; }
     var tp = oversampledPeakDb(L, R), trimDb = Math.min(0, m.tpCeilingDb - tp);
@@ -207,8 +214,15 @@
       if (!isFinite(oL[i])) oL[i] = 0;
       if (!isFinite(oR[i])) oR[i] = 0;
     }
+    // Preserve blend can re-exceed ceiling (dry may be hot): final
+    // safety trim after blend, measured and reported.
+    var tpFinal = oversampledPeakDb(oL, oR), finalTrimDb = Math.min(0, m.tpCeilingDb - tpFinal);
+    if (finalTrimDb < 0) { var fg = Math.pow(10, finalTrimDb / 20);
+      for (i = 0; i < n; i++) { oL[i] *= fg; oR[i] *= fg; } }
     return { left: oL, right: oR, macro: m, badSamples: sL.bad + sR.bad,
-      appliedGainDb: gainDb, ceilingTrimDb: trimDb, peakEstimateDb: oversampledPeakDb(oL, oR) };
+      appliedGainDb: gainDb, ceilingTrimDb: trimDb + finalTrimDb,
+      headroomLimited: headroomLimited,
+      peakEstimateDb: oversampledPeakDb(oL, oR) };
   }
   return { VERSION: VERSION, rbj: rbj, runBiquad: runBiquad, dcBlock: dcBlock,
     lr4Split: lr4Split, subMono: subMono, correlation: correlation,

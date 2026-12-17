@@ -21,9 +21,15 @@
  * truncated; shorter is silence after its end.
  * Hostile (non-finite) samples in audio or in a used key fail
  * closed: applied=false, finite sanitised copy returned, UI must
- * not replace its output. Deterministic, offline render, latency 0
- * (minimum-phase biquads; no lookahead, so fast attacks can let a
- * transient edge through — labelled in the UI). */
+ * not replace its output. Deterministic, offline render, latency 0.
+ * Lookahead (opts.lookaheadMs 0..50): offline non-causal GR advance —
+ * the GR envelope is shifted earlier by that many samples so ducking
+ * is already in place before a key transient; the audio itself is
+ * NOT delayed, so latency stays 0 and alignment is preserved (the
+ * final lookahead-length of GR holds its last value). External key
+ * offset (opts.externalKeyOffsetMs -2000..+2000): positive delays
+ * the external key later, negative advances it (skips its head);
+ * internal/demo keys are never offset. */
 (function(root,factory){"use strict";var api=factory();
  if(typeof module!=="undefined"&&module.exports)module.exports=api;
  if(root)root.FlowDAWSidechainEq=api;})(typeof self!=="undefined"?self:this,function(){
@@ -96,14 +102,18 @@ function peakOf(chans){let p=0;
  for(const c of chans)for(let i=0;i<c.length;i++)p=Math.max(p,Math.abs(c[i]));
  return p;}
 
-/* Mono mix of key channels, zero-padded / truncated to n. */
-function keyMono(keyChans,n){
+/* Mono mix of key channels, zero-padded / truncated to n.
+ * offsetSamples>0 delays the key later (silence first);
+ * offsetSamples<0 advances it (head skipped). */
+function keyMono(keyChans,n,offsetSamples){
  const out=new Float64Array(n);
  if(!keyChans||!keyChans.length)return out;
+ const off=Math.round(num(offsetSamples,0));
  const chans=Array.isArray(keyChans[0])||ArrayBuffer.isView(keyChans[0])
    ?keyChans:[keyChans];
- for(const c of chans){const m=Math.min(n,c.length);
-  for(let i=0;i<m;i++)out[i]+=c[i]/chans.length;}
+ for(const c of chans){
+  for(let i=0;i<n;i++){const j=i-off;
+   if(j>=0&&j<c.length)out[i]+=c[j]/chans.length;}}
  return out;}
 
 /* GR envelope (dB, <=0) for one band from a mono key of length n. */
@@ -167,9 +177,14 @@ function process(channels,sr,opts){
  const bandsIn=Array.isArray(opts.bands)&&opts.bands.length
    ?opts.bands.slice(0,8):DEFAULT_BANDS;
  const bands=bandsIn.map(b=>normalizeBand(b,sr,opts.globalSource));
+ const lookaheadMs=clamp(num(opts.lookaheadMs,0),0,50);
+ const lookaheadSamples=Math.round(lookaheadMs/1000*sr);
+ const externalKeyOffsetMs=clamp(num(opts.externalKeyOffsetMs,0),-2000,2000);
+ const externalKeyOffsetSamples=Math.round(externalKeyOffsetMs/1000*sr);
  const badAudio=countBad(channels);
  const clean=sanitize(channels);
  const report={applied:false,reason:"",latencySamples:0,
+  lookaheadMs,lookaheadSamples,externalKeyOffsetMs,externalKeyOffsetSamples,
   peakIn:peakOf(clean),peakOut:peakOf(clean),
   nonFiniteAudio:badAudio,nonFiniteKey:0,bands:[]};
  if(badAudio>0){report.reason="non-finite audio samples ("+badAudio+") — fail-closed, output unchanged";
@@ -181,7 +196,7 @@ function process(channels,sr,opts){
   const chans=Array.isArray(opts.externalKey[0])||ArrayBuffer.isView(opts.externalKey[0])
     ?opts.externalKey:[opts.externalKey];
   extBad=countBad(chans);
-  if(!extBad)extMono=keyMono(sanitize(chans),n);}
+  if(!extBad)extMono=keyMono(sanitize(chans),n,externalKeyOffsetSamples);}
  report.nonFiniteKey=extBad;
  if(extBad>0){report.reason="non-finite external key samples ("+extBad+") — fail-closed, output unchanged";
   return{applied:false,channels:clean,report};}
@@ -198,7 +213,10 @@ function process(channels,sr,opts){
   else if(band.source==="external"){key=extMono;keyMissing=!extMono;}
   let gr,maxLevelDb=-240;
   if(!key){gr=new Float64Array(n);} /* off / missing external: exact 0 GR */
-  else{const r=grEnvelope(band,key,sr);gr=r.gr;maxLevelDb=r.maxLevelDb;}
+  else{const r=grEnvelope(band,key,sr);gr=r.gr;maxLevelDb=r.maxLevelDb;
+   if(lookaheadSamples>0&&n>0){const adv=new Float64Array(n);
+    for(let i=0;i<n;i++)adv[i]=gr[Math.min(n-1,i+lookaheadSamples)];
+    gr=adv;}}
   let grMax=0,grSum=0;
   for(let i=0;i<n;i++){if(gr[i]<grMax)grMax=gr[i];grSum+=gr[i];}
   if(grMax<0)out=out.map(c=>applyBand(c,band,gr,sr));

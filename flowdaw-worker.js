@@ -747,7 +747,9 @@
       "flowdaw-reverb3.js", "flowdaw-repair.js", "flowdaw-density.js",
       "flowdaw-vocal.js", "flowdaw-width.js", "flowdaw-codec.js",
       "flowdaw-space.js", "flowdaw-truepeak.js", "flowdaw-validation.js",
-      "flowdaw-learn.js", "flowdaw-studio.js", "flowdaw-layers.js"];
+      "flowdaw-learn.js", "flowdaw-studio.js", "flowdaw-layers.js",
+      "flowdaw-grab-eq.js", "flowdaw-subcomp.js", "flowdaw-sidechain-eq.js",
+      "flowdaw-auto-optimal.js"];
     return {
       modules: files.map(function (f) { return { url: new URL(f, base).href }; }),
       jobs: {
@@ -765,7 +767,14 @@
         learnEq: "FlowDAWLearn.applyEq",              // (chans,sr,bands)
         trackFx: "FlowDAWStudio.trackFx",             // (ch,sr,opts)
         waveformEdit: "FlowDAWStudio.waveformEdit",   // (ch,opts)
-        layers: "FlowDAWLayers.separate"              // (ch,opts)
+        layers: "FlowDAWLayers.separate",             // (ch,opts)
+        grab: "FlowDAWGrabEq.applyBands",             // (chans,sr,bands)
+        widthShimmer: "FlowDAWWidth.shimmer",         // (ch,sr,opts)
+        learnProfile: "FlowDAWLearn.profile",         // (chans,sr)
+        subComp: "FlowDAWSubComp.process",            // (chans,sr,opts)
+        airComp: "FlowDAWSubComp.processAir",         // (chans,sr,opts)
+        sidechain: "FlowDAWSidechainEq.process",      // (chans,sr,opts)
+        autoOptimal: "FlowDAWAutoOptimal.runAutoOptimal" // (chans,sr,opts)
       }
     };
   }

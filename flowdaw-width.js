@@ -59,7 +59,17 @@
       L[i] = (1 - amount) * x[i] + amount * down[i];
       R[i] = (1 - amount) * x[i] + amount * up[i];
     }
-    return { left: L, right: R, latencySamples: GRAIN };
+    // Mono-safety guard: grain detune can decorrelate to corr~0
+    // (measured -0.003 on demo tone) = mono collapse. Scale side
+    // down until correlation >= 0.25, preserving mid exactly.
+    var mm=measure(L,R),guard=1;
+    if(mm.correlation<0.25&&mm.sideRms>0){
+      var midE=mm.monoRms*mm.monoRms,sideE=mm.sideRms*mm.sideRms;
+      // corr=(midE-g^2 sideE)/(midE+g^2 sideE) approx (uncorrelated m/s)
+      var g2=midE*(1-0.25)/(sideE*(1+0.25));guard=Math.min(1,Math.sqrt(Math.max(0,g2)));
+      for(var j=0;j<x.length;j++){var mid=(L[j]+R[j])/2,side=(L[j]-R[j])/2*guard;L[j]=mid+side;R[j]=mid-side;}
+    }
+    return { left: L, right: R, latencySamples: GRAIN, monoGuard: guard, correlation: measure(L,R).correlation };
   }
   function shimmer(input, sr, opts) {
     opts = opts || {};
