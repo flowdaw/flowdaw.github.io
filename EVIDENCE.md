@@ -125,3 +125,29 @@ worklet test blocked on Mac) and implemented as
   sha256 `c0b30894…247f`, `cmp` vs local IDENTICAL.
   Live `flowdaw-validation.js` 21,615 B `a79ec922…8334` IDENTICAL.
 - Manager PC retest remains deciding proof for audible playback.
+
+## 2026-12-17 ~01:17–01:25 CET — oscillators + nonlinear primitives
+
+Claim: Manager signal-priority/oscillator/nonlinear material verified
+claim-by-claim (`FLOWDAW-OSC.md`) and implemented as
+`flowdaw-osc.js` (PolyBLEP saw/square both edges, DPW saw, BLAMP
+triangle, additive bank 0.48·sr guard, ADAA1/2 tanh, TPT SVF, DC
+blocker, delay alignment, seeded TPDF).
+
+### Anchors (local, before push)
+- `flowdaw-osc.js` 13,177 B sha256 `5fbb50dd…42f`;
+  `tests/test_osc.mjs` 12,578 B `72902cd8…31f`; oracle **49/49,
+  exit 0**. Neighbours: validation 45/45, finish 32/32.
+- Corrections measured: PolyBLEP alias improvement 7.8–15.1 dB,
+  ">60 dB" FALSE; sign(saw) square = naive alias; DPW = saw not
+  triangle; all-pass crest benefit unproven; ADAA2 alias −37.8 dB
+  @6133 drive 4 (naive −17.9), delay exactly 1 sample; DC 0.01 →
+  H2 −42.4 dB; IMD 700 Hz −17.4 dB; SVF sweep-stable Q≤30;
+  1-sample comb −12.0 dB @20 kHz; TPDF var 0.1667.
+- Zero other-project references: `grep -ci` = 0 module + tests.
+- Reproduce: `node tests/test_osc.mjs`
+
+### Honest reds
+- Not wired into index UI (concurrent claim); committed ≠ wired.
+- Python fx_lab square still sign(saw), queued.
+- Live read-back in follow-up; until then "live" UNVERIFIED.
