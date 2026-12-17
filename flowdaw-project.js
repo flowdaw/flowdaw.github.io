@@ -27,22 +27,34 @@
  * so export duration does not change when a track is muted. The sum is
  * raw (may exceed +/-1); clamping happens once, in the WAV encoder.
  *
- * Clip audio embed (v2, backward compatible): a clip may carry an optional
- * `audio` object {encoding:"f32le-base64", sampleRate, channels, frames,
- * checksum:"fnv1a32:<8 hex>", data:<base64>} holding the clip's samples
- * planar (channel-major) as little-endian Float32, bit-exact (incl. -0 and
- * subnormals; NaN/Infinity samples rejected). Legacy projects without clip
- * audio load unchanged and are flagged audio-absent by
- * deserializeProjectWithAudio, which also accepts literal version-1
- * projects (same fields, no audio) and upgrades them to v2; the strict
- * deserializeProject still rejects version 1. Hard cap: 8,388,608 embedded
- * samples total per project (32 MiB raw, ~44.7M base64 chars, 4/3
- * inflation), fail-closed before allocation; callers may only lower it.
- * Checksum is FNV-1a-32 over the ASCII header
- * "f32le-base64|<sr>|<channels>|<frames>|" plus the raw bytes, so metadata
- * tampering is caught too; it is an integrity check, not cryptographic.
- * Corrupt/truncated/non-canonical/hostile-count embeds reject the whole
- * project, never a partial load. See FLOWDAW-PROJECT-EMBED.md.
+ * Clip audio embed (chunked v2, backward compatible): a clip may carry an
+ * optional `audio` object {encoding:"f32le-base64-chunked", version:2,
+ * sampleRate, channels, frames, chunkSamples:262144,
+ * checksum:"fnv1a32:<8 hex>", memoryWarning:<exact size warning>,
+ * chunks:[{index, samples, checksum, data:<base64>}, ...]} holding the
+ * clip's samples planar (channel-major) as little-endian Float32,
+ * bit-exact (incl. -0 and subnormals; NaN/Infinity samples rejected),
+ * split into 262,144-sample chunks of the planar stream (chunks may span
+ * channel boundaries). Legacy v1 embeds {encoding:"f32le-base64", ...,
+ * data:<one base64 string>} still load (capped at the legacy 8,388,608
+ * samples a v1 writer could emit); new encodes always write chunked v2.
+ * Legacy projects without clip audio load unchanged and are flagged
+ * audio-absent by deserializeProjectWithAudio, which also accepts literal
+ * version-1 projects (same fields, no audio) and upgrades them to v2; the
+ * strict deserializeProject still rejects version 1. Hard cap: 67,108,864
+ * embedded samples total per project (256 MiB raw, ~357.9M base64 chars,
+ * 4/3 inflation; 699.05 s stereo / 1398.1 s mono at 48 kHz), fail-closed
+ * before allocation; callers may only lower it. Checksums are FNV-1a-32:
+ * per chunk over "f32le-base64-chunked|2|chunk|<index>|<samples>|" plus
+ * the chunk bytes, and total over
+ * "f32le-base64-chunked|2|<sr>|<channels>|<frames>|262144|" plus all raw
+ * bytes, so metadata/chunk-order tampering is caught too; integrity
+ * check, not cryptographic. Corruption in any chunk (or truncated/
+ * non-canonical/hostile-count embeds) rejects the whole project, never a
+ * partial load. Streaming generators (encodeClipAudioChunks /
+ * decodeClipAudioChunks) and async variants yielding to the event loop
+ * between chunks keep large saves/loads from freezing the UI; serialize
+ * still returns one JSON string. See FLOWDAW-PROJECT-EMBED.md.
  *
  * WAV: 16-bit PCM RIFF, TPDF dither once, last, with the same seeded LCG
  * family and default seed (12345) as the existing web encoder, so exports
@@ -65,13 +77,17 @@ var LIMITS = {
   patternSteps: 1024, positionBeats: 1e6, frames: 100000000, wavChannels: 8
 };
 /* Embedded clip audio hard caps. maxTotalSamples counts every channel of
- * every clip: 8,388,608 samples = 32 MiB raw Float32, 44,739,244 base64
- * chars worst case, ~87 s stereo / ~175 s mono at 48 kHz. maxTextChars
- * bounds deserializeProjectWithAudio input; the strict deserializeProject
- * keeps its smaller 16 Mi-char cap, so large embeds load via WithAudio. */
+ * every clip: 67,108,864 samples = 256 MiB raw Float32, 357,913,824
+ * base64 chars worst case (256 chunks), 699.05 s stereo / 1398.1 s mono
+ * at 48 kHz. Legacy v1 embeds keep their writer's 8,388,608 cap.
+ * maxTextChars bounds deserializeProjectWithAudio input (worst-case embed
+ * plus JSON overhead); the strict deserializeProject keeps its smaller
+ * 16 Mi-char cap, so large embeds load via WithAudio. */
 var EMBED = {
-  encoding: "f32le-base64", maxTotalSamples: 8388608,
-  maxTextChars: 56 * 1024 * 1024, maxChannels: 8,
+  encoding: "f32le-base64-chunked", legacyEncoding: "f32le-base64",
+  version: 2, chunkSamples: 262144,
+  maxTotalSamples: 67108864, legacyMaxTotalSamples: 8388608,
+  maxTextChars: 384 * 1024 * 1024, maxChannels: 8,
   minSampleRate: 8000, maxSampleRate: 192000
 };
 
@@ -153,123 +169,289 @@ function str(x, maxLen, code, what) {
   return x;
 }
 
-/* ---------- embedded clip audio (f32le-base64) ---------- */
+/* ---------- embedded clip audio (chunked v2, legacy v1) ---------- */
 var B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 var B64_VALUE = new Int16Array(128).fill(-1);
 for (var b64i = 0; b64i < 64; b64i++) B64_VALUE[B64_ALPHABET.charCodeAt(b64i)] = b64i;
 
-function embedChecksum(sampleRate, channels, frames, bytes) {
-  var header = EMBED.encoding + "|" + sampleRate + "|" + channels + "|" + frames + "|";
-  var h = 2166136261 >>> 0, i;
-  for (i = 0; i < header.length; i++) {
+var HOST_LE = new Uint8Array(new Uint16Array([0x0102]).buffer)[0] === 0x02;
+
+function fnvStart(header) {
+  var h = 2166136261 >>> 0;
+  for (var i = 0; i < header.length; i++) {
     h ^= header.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0;
   }
-  for (i = 0; i < bytes.length; i++) {
+  return h;
+}
+function fnvFormat(h) {
+  return "fnv1a32:" + ("0000000" + (h >>> 0).toString(16)).slice(-8);
+}
+/* Legacy v1 total checksum: header binds sr/channels/frames to the bytes. */
+function embedChecksum(sampleRate, channels, frames, bytes) {
+  var h = fnvStart(EMBED.legacyEncoding + "|" + sampleRate + "|" +
+                   channels + "|" + frames + "|");
+  for (var i = 0; i < bytes.length; i++) {
     h ^= bytes[i]; h = Math.imul(h, 16777619) >>> 0;
   }
-  return "fnv1a32:" + ("0000000" + h.toString(16)).slice(-8);
+  return fnvFormat(h);
 }
+function chunkedTotalHeader(sampleRate, channels, frames) {
+  return EMBED.encoding + "|" + EMBED.version + "|" + sampleRate + "|" +
+         channels + "|" + frames + "|" + EMBED.chunkSamples + "|";
+}
+function chunkedChunkHeader(index, samples) {
+  return EMBED.encoding + "|" + EMBED.version + "|chunk|" + index + "|" +
+         samples + "|";
+}
+/* Explicit, deterministic memory warning stored in every v2 embed and
+ * recomputed exactly on load (tampering rejects). Sizes are exact. */
+function memoryWarningFor(totalSamples, chunkCount, b64Chars) {
+  return "embedded audio memory warning: " + totalSamples + " samples, " +
+    (totalSamples * 4) + " raw bytes, " + b64Chars + " base64 chars in " +
+    chunkCount + " chunk(s); JSON text, base64 and decoded Float32Arrays " +
+    "coexist in memory and may exceed browser memory or localStorage " +
+    "quota; prefer file download and lower maxTotalSamples for " +
+    "constrained storage";
+}
+function b64CharsFor(byteLen) { return 4 * Math.ceil(byteLen / 3); }
 function bytesToBase64(bytes) {
-  var out = "", i;
+  var parts = [], i;
   for (i = 0; i + 2 < bytes.length; i += 3) {
     var n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-    out += B64_ALPHABET[(n >> 18) & 63] + B64_ALPHABET[(n >> 12) & 63] +
-           B64_ALPHABET[(n >> 6) & 63] + B64_ALPHABET[n & 63];
+    parts.push(B64_ALPHABET[(n >> 18) & 63] + B64_ALPHABET[(n >> 12) & 63] +
+               B64_ALPHABET[(n >> 6) & 63] + B64_ALPHABET[n & 63]);
   }
   var rem = bytes.length - i;
   if (rem === 1) {
     var a = bytes[i];
-    out += B64_ALPHABET[a >> 2] + B64_ALPHABET[(a & 3) << 4] + "==";
+    parts.push(B64_ALPHABET[a >> 2] + B64_ALPHABET[(a & 3) << 4] + "==");
   } else if (rem === 2) {
     var b = (bytes[i] << 8) | bytes[i + 1];
-    out += B64_ALPHABET[b >> 10] + B64_ALPHABET[(b >> 4) & 63] +
-           B64_ALPHABET[(b & 15) << 2] + "=";
+    parts.push(B64_ALPHABET[b >> 10] + B64_ALPHABET[(b >> 4) & 63] +
+               B64_ALPHABET[(b & 15) << 2] + "=");
   }
-  return out;
+  return parts.join("");
 }
 /* Strict canonical base64 for exactly byteLen bytes: exact length, exact
  * padding, alphabet only, zero pad bits. Anything else is corruption. */
 function base64ToBytesStrict(data, byteLen, what) {
-  var expected = 4 * Math.ceil(byteLen / 3);
+  var expected = b64CharsFor(byteLen);
   if (typeof data !== "string") fail("EMBED_DATA", what + ".data not a string");
   if (data.length !== expected)
     fail("EMBED_DATA_LENGTH", what + ".data length " + data.length + " != " + expected);
   var pad = byteLen % 3 === 0 ? 0 : (byteLen % 3 === 1 ? 2 : 1);
   for (var p = 0; p < pad; p++)
     if (data[data.length - 1 - p] !== "=") fail("EMBED_BASE64", what + ".data padding");
+  var limit = data.length - pad;
+  function valAt(idx) {
+    if (idx >= limit) return 0;
+    var code = data.charCodeAt(idx);
+    var val = code < 128 ? B64_VALUE[code] : -1;
+    if (val < 0) fail("EMBED_BASE64", what + ".data char at " + idx);
+    return val;
+  }
   var bytes = new Uint8Array(byteLen), o = 0;
   for (var i = 0; i < data.length; i += 4) {
-    var v = [0, 0, 0, 0];
-    for (var k = 0; k < 4; k++) {
-      var idx = i + k;
-      if (idx >= data.length - pad) { v[k] = 0; continue; }
-      var code = data.charCodeAt(idx);
-      var val = code < 128 ? B64_VALUE[code] : -1;
-      if (val < 0) fail("EMBED_BASE64", what + ".data char at " + idx);
-      v[k] = val;
-    }
-    if (i + 4 === data.length && pad === 2 && (v[1] & 15) !== 0)
+    var v0 = valAt(i), v1 = valAt(i + 1), v2 = valAt(i + 2), v3 = valAt(i + 3);
+    if (i + 4 === data.length && pad === 2 && (v1 & 15) !== 0)
       fail("EMBED_BASE64", what + ".data non-canonical pad bits");
-    if (i + 4 === data.length && pad === 1 && (v[2] & 3) !== 0)
+    if (i + 4 === data.length && pad === 1 && (v2 & 3) !== 0)
       fail("EMBED_BASE64", what + ".data non-canonical pad bits");
-    var n = (v[0] << 18) | (v[1] << 12) | (v[2] << 6) | v[3];
+    var n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
     if (o < byteLen) bytes[o++] = (n >> 16) & 255;
     if (o < byteLen) bytes[o++] = (n >> 8) & 255;
     if (o < byteLen) bytes[o++] = n & 255;
   }
   return bytes;
 }
-/* Metadata + counts only; hostile counts rejected before any allocation. */
+function checkChecksumFormat(x, what) {
+  if (typeof x !== "string" || !/^fnv1a32:[0-9a-f]{8}$/.test(x))
+    fail("EMBED_CHECKSUM", what + ".checksum format");
+}
+function checkDataShape(data, byteLen, what) {
+  if (typeof data !== "string") fail("EMBED_DATA", what + ".data not a string");
+  if (data.length !== b64CharsFor(byteLen))
+    fail("EMBED_DATA_LENGTH", what + ".data length " + data.length +
+         " != " + b64CharsFor(byteLen));
+}
+/* Metadata + structure + counts only; hostile counts rejected before any
+ * allocation or payload decode. Dispatches legacy v1 vs chunked v2 on the
+ * encoding string. Returns meta incl. exact memoryWarning. */
 function checkEmbedMeta(e, what) {
-  checkKeys(e, ["encoding", "sampleRate", "channels", "frames", "checksum", "data"], what);
-  if (e.encoding !== EMBED.encoding)
-    fail("EMBED_ENCODING", what + ".encoding=" + String(e.encoding));
+  if (!isPlainObject(e)) checkKeys(e, ["encoding"], what);   // throws NOT_PLAIN_OBJECT
+  if (!Object.prototype.hasOwnProperty.call(e, "encoding"))
+    fail("MISSING_FIELD", what + ".encoding");
+  var kind;
+  if (e.encoding === EMBED.legacyEncoding) kind = 1;
+  else if (e.encoding === EMBED.encoding) kind = 2;
+  else fail("EMBED_ENCODING", what + ".encoding=" + String(e.encoding));
+  if (kind === 1) {
+    checkKeys(e, ["encoding", "sampleRate", "channels", "frames",
+                  "checksum", "data"], what);
+  } else {
+    checkKeys(e, ["encoding", "version", "sampleRate", "channels", "frames",
+                  "chunkSamples", "checksum", "memoryWarning", "chunks"], what);
+    if (e.version !== EMBED.version)
+      fail("EMBED_VERSION", what + ".version=" + String(e.version));
+    if (e.chunkSamples !== EMBED.chunkSamples)
+      fail("EMBED_CHUNK_SAMPLES", what + ".chunkSamples=" + String(e.chunkSamples));
+  }
   var sampleRate = integer(e.sampleRate, EMBED.minSampleRate, EMBED.maxSampleRate,
                            "EMBED_SAMPLE_RATE", what + ".sampleRate");
   var channels = integer(e.channels, 1, EMBED.maxChannels,
                          "EMBED_CHANNELS", what + ".channels");
   var frames = integer(e.frames, 1, EMBED.maxTotalSamples,
                        "EMBED_FRAMES", what + ".frames");
-  if (frames > Math.floor(EMBED.maxTotalSamples / channels))
+  var total = frames * channels;
+  var cap = kind === 1 ? EMBED.legacyMaxTotalSamples : EMBED.maxTotalSamples;
+  if (total > cap)
     fail("EMBED_SIZE_LIMIT", what + " samples " + frames + "x" + channels +
-         " > " + EMBED.maxTotalSamples);
-  if (typeof e.checksum !== "string" || !/^fnv1a32:[0-9a-f]{8}$/.test(e.checksum))
-    fail("EMBED_CHECKSUM", what + ".checksum format");
-  return { sampleRate: sampleRate, channels: channels, frames: frames };
-}
-/* Full validation: meta, running total cap (state, checked pre-decode),
- * strict base64, checksum, finite samples. Returns normalized embed plus
- * decoded channelData when wantDecode. Throws whole; never partial. */
-function validateEmbed(e, what, state, wantDecode) {
-  var meta = checkEmbedMeta(e, what);
-  var total = meta.frames * meta.channels;
-  if (state) {
-    if (state.totalSamples + total > state.maxTotalSamples)
-      fail("EMBED_SIZE_LIMIT", what + " project total samples > " + state.maxTotalSamples);
-    state.totalSamples += total;
-  }
-  var bytes = base64ToBytesStrict(e.data, total * 4, what);
-  var sum = embedChecksum(meta.sampleRate, meta.channels, meta.frames, bytes);
-  if (sum !== e.checksum)
-    fail("EMBED_CHECKSUM", what + ".checksum mismatch " + e.checksum + " != " + sum);
-  var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  var channelData = wantDecode ? [] : null;
-  for (var c = 0; c < meta.channels; c++) {
-    var ch = wantDecode ? new Float32Array(meta.frames) : null;
-    for (var i = 0; i < meta.frames; i++) {
-      var x = view.getFloat32((c * meta.frames + i) * 4, true);
-      if (!Number.isFinite(x))
-        fail("SAMPLE_NON_FINITE", what + " channel " + c + " frame " + i);
-      if (ch) ch[i] = x;
+         " > " + cap + (kind === 1 ? " (legacy v1 embed cap)" : ""));
+  checkChecksumFormat(e.checksum, what);
+  var chunkCount, b64Chars;
+  if (kind === 1) {
+    chunkCount = 1;
+    b64Chars = b64CharsFor(total * 4);
+    checkDataShape(e.data, total * 4, what);
+  } else {
+    chunkCount = Math.ceil(total / EMBED.chunkSamples);
+    if (Array.isArray(e.chunks) &&
+        e.chunks.length > Math.ceil(EMBED.maxTotalSamples / EMBED.chunkSamples))
+      fail("EMBED_CHUNK_COUNT", what + ".chunks length " + e.chunks.length +
+           " > " + Math.ceil(EMBED.maxTotalSamples / EMBED.chunkSamples));
+    checkArray(e.chunks, what + ".chunks",
+               Math.ceil(EMBED.maxTotalSamples / EMBED.chunkSamples),
+               "EMBED_CHUNKS");
+    if (e.chunks.length !== chunkCount)
+      fail("EMBED_CHUNK_COUNT", what + ".chunks length " + e.chunks.length +
+           " != " + chunkCount);
+    b64Chars = 0;
+    for (var i = 0; i < chunkCount; i++) {
+      var cwhat = what + ".chunks[" + i + "]";
+      var chunk = e.chunks[i];
+      checkKeys(chunk, ["index", "samples", "checksum", "data"], cwhat);
+      var want = Math.min(EMBED.chunkSamples, total - i * EMBED.chunkSamples);
+      if (chunk.index !== i)
+        fail("EMBED_CHUNK_INDEX", cwhat + ".index=" + String(chunk.index));
+      if (chunk.samples !== want)
+        fail("EMBED_CHUNK_SAMPLES", cwhat + ".samples=" + String(chunk.samples) +
+             " != " + want);
+      checkChecksumFormat(chunk.checksum, cwhat);
+      checkDataShape(chunk.data, want * 4, cwhat);
+      b64Chars += chunk.data.length;
     }
-    if (channelData) channelData.push(ch);
   }
-  return {
-    embed: { encoding: EMBED.encoding, sampleRate: meta.sampleRate,
+  var warning = memoryWarningFor(total, chunkCount, b64Chars);
+  if (kind === 2 && e.memoryWarning !== warning)
+    fail("EMBED_MEMORY_WARNING", what + ".memoryWarning mismatch");
+  return { kind: kind, sampleRate: sampleRate, channels: channels,
+           frames: frames, total: total, chunkCount: chunkCount,
+           b64Chars: b64Chars, memoryWarning: warning };
+}
+function normalizedEmbed(e, meta) {
+  if (meta.kind === 1)
+    return { encoding: EMBED.legacyEncoding, sampleRate: meta.sampleRate,
              channels: meta.channels, frames: meta.frames,
-             checksum: e.checksum, data: e.data },
-    sampleRate: meta.sampleRate, frames: meta.frames, channelData: channelData
-  };
+             checksum: e.checksum, data: e.data };
+  return { encoding: EMBED.encoding, version: EMBED.version,
+           sampleRate: meta.sampleRate, channels: meta.channels,
+           frames: meta.frames, chunkSamples: EMBED.chunkSamples,
+           checksum: e.checksum, memoryWarning: e.memoryWarning,
+           chunks: e.chunks.map(function (c) {
+             return { index: c.index, samples: c.samples,
+                      checksum: c.checksum, data: c.data };
+           }) };
+}
+/* Decoded chunk bytes -> Float32 segment, finite-checked. On a little-
+ * endian host the segment views the bytes directly (bit-exact incl. -0
+ * and subnormals); big-endian hosts go through DataView. */
+function segmentFromBytes(bytes, samples, what) {
+  var values, i, x;
+  if (HOST_LE) {
+    values = new Float32Array(bytes.buffer, bytes.byteOffset, samples);
+    for (i = 0; i < samples; i++)
+      if (!Number.isFinite(values[i]))
+        fail("SAMPLE_NON_FINITE", what + " sample " + i);
+    return values;
+  }
+  values = new Float32Array(samples);
+  var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (i = 0; i < samples; i++) {
+    x = view.getFloat32(i * 4, true);
+    if (!Number.isFinite(x)) fail("SAMPLE_NON_FINITE", what + " sample " + i);
+    values[i] = x;
+  }
+  return values;
+}
+/* Write a planar-stream segment into per-channel arrays at stream
+ * position pos (segments may span channel boundaries). */
+function writeSegment(channelData, frames, pos, values) {
+  var done = 0;
+  while (done < values.length) {
+    var c = Math.floor(pos / frames), i = pos - c * frames;
+    var take = Math.min(frames - i, values.length - done);
+    channelData[c].set(values.subarray(done, done + take), i);
+    done += take; pos += take;
+  }
+}
+/* Full payload verification + optional decode. Per-chunk checksum is
+ * verified before that chunk's samples are used; the total checksum is
+ * verified last. Any failure throws whole; nothing partial is returned. */
+function decodeEmbed(e, what, meta, wantDecode) {
+  var channelData = null, c;
+  if (wantDecode) {
+    channelData = [];
+    for (c = 0; c < meta.channels; c++) channelData.push(new Float32Array(meta.frames));
+  }
+  if (meta.kind === 1) {
+    var bytes = base64ToBytesStrict(e.data, meta.total * 4, what);
+    var sum = embedChecksum(meta.sampleRate, meta.channels, meta.frames, bytes);
+    if (sum !== e.checksum)
+      fail("EMBED_CHECKSUM", what + ".checksum mismatch " + e.checksum + " != " + sum);
+    var seg = segmentFromBytes(bytes, meta.total, what);
+    if (channelData) writeSegment(channelData, meta.frames, 0, seg);
+    return channelData;
+  }
+  var hTotal = fnvStart(chunkedTotalHeader(meta.sampleRate, meta.channels,
+                                           meta.frames));
+  for (var i = 0; i < meta.chunkCount; i++) {
+    var chunk = e.chunks[i];
+    var cwhat = what + ".chunks[" + i + "]";
+    var cbytes = base64ToBytesStrict(chunk.data, chunk.samples * 4, cwhat);
+    var hChunk = fnvStart(chunkedChunkHeader(i, chunk.samples));
+    for (var j = 0; j < cbytes.length; j++) {
+      hChunk ^= cbytes[j]; hChunk = Math.imul(hChunk, 16777619) >>> 0;
+      hTotal ^= cbytes[j]; hTotal = Math.imul(hTotal, 16777619) >>> 0;
+    }
+    if (fnvFormat(hChunk) !== chunk.checksum)
+      fail("EMBED_CHECKSUM", cwhat + ".checksum mismatch " + chunk.checksum +
+           " != " + fnvFormat(hChunk));
+    var values = segmentFromBytes(cbytes, chunk.samples, cwhat);
+    if (channelData)
+      writeSegment(channelData, meta.frames, i * EMBED.chunkSamples, values);
+  }
+  if (fnvFormat(hTotal) !== e.checksum)
+    fail("EMBED_CHECKSUM", what + ".checksum mismatch " + e.checksum +
+         " != " + fnvFormat(hTotal));
+  return channelData;
+}
+/* mode "full": meta + payload verification (+ decode when wantDecode).
+ * mode "meta": meta/structure/caps only; the caller must still run
+ * decodeEmbed (or the chunked decode) before trusting samples, which
+ * the WithAudio loaders do clip by clip so work can yield between
+ * chunks instead of decoding twice. */
+function validateEmbed(e, what, state, wantDecode, mode) {
+  var meta = checkEmbedMeta(e, what);
+  if (state) {
+    if (state.totalSamples + meta.total > state.maxTotalSamples)
+      fail("EMBED_SIZE_LIMIT", what + " project total samples > " + state.maxTotalSamples);
+    state.totalSamples += meta.total;
+  }
+  var channelData = mode === "meta" ? null
+    : decodeEmbed(e, what, meta, wantDecode);
+  return { embed: normalizedEmbed(e, meta), meta: meta,
+           sampleRate: meta.sampleRate, frames: meta.frames,
+           channelData: channelData };
 }
 /* Encode-side input shape: Float32Array channels only (exactness is then
  * w.r.t. the caller's samples; Float64/plain arrays would silently round). */
@@ -297,32 +479,126 @@ function checkEncodeInput(channels, sampleRate, what) {
     fail("EMBED_SIZE_LIMIT", what + " samples > " + EMBED.maxTotalSamples);
   return { frames: frames, channels: channels.length };
 }
-function encodeClipAudio(channels, sampleRate) {
+/* Raw little-endian bytes for stream samples [start, start+samples) of
+ * the planar channel-major stream; finite-checked per sample. */
+function chunkBytes(channels, frames, start, samples) {
+  var bytes = new Uint8Array(samples * 4);
+  var view = HOST_LE ? null : new DataView(bytes.buffer);
+  var pos = start, done = 0;
+  while (done < samples) {
+    var c = Math.floor(pos / frames), i = pos - c * frames;
+    var take = Math.min(frames - i, samples - done);
+    var ch = channels[c];
+    for (var k = 0; k < take; k++)
+      if (!Number.isFinite(ch[i + k]))
+        fail("SAMPLE_NON_FINITE", "clipAudio channel " + c + " frame " + (i + k));
+    if (HOST_LE) {
+      bytes.set(new Uint8Array(ch.buffer, ch.byteOffset + i * 4, take * 4),
+                done * 4);
+    } else {
+      for (var m = 0; m < take; m++)
+        view.setFloat32((done + m) * 4, ch[i + m], true);
+    }
+    done += take; pos += take;
+  }
+  return bytes;
+}
+/* Streaming encode: lazily yields one chunk object
+ * {index, samples, checksum, data} at a time (input is read per chunk,
+ * validation runs on first next()). The generator's return value is
+ * {checksum, totalSamples, chunkCount} with the total checksum. */
+function* encodeClipAudioChunks(channels, sampleRate) {
   var meta = checkEncodeInput(channels, sampleRate, "clipAudio");
   var total = meta.frames * meta.channels;
-  var bytes = new Uint8Array(total * 4);
-  var view = new DataView(bytes.buffer);
-  for (var c = 0; c < meta.channels; c++)
-    for (var i = 0; i < meta.frames; i++) {
-      var x = channels[c][i];
-      if (!Number.isFinite(x))
-        fail("SAMPLE_NON_FINITE", "clipAudio channel " + c + " frame " + i);
-      view.setFloat32((c * meta.frames + i) * 4, x, true);   /* little-endian, host-independent */
+  var chunkCount = Math.ceil(total / EMBED.chunkSamples);
+  var hTotal = fnvStart(chunkedTotalHeader(sampleRate, meta.channels,
+                                           meta.frames));
+  for (var i = 0; i < chunkCount; i++) {
+    var samples = Math.min(EMBED.chunkSamples, total - i * EMBED.chunkSamples);
+    var bytes = chunkBytes(channels, meta.frames, i * EMBED.chunkSamples,
+                           samples);
+    var hChunk = fnvStart(chunkedChunkHeader(i, samples));
+    for (var j = 0; j < bytes.length; j++) {
+      hChunk ^= bytes[j]; hChunk = Math.imul(hChunk, 16777619) >>> 0;
+      hTotal ^= bytes[j]; hTotal = Math.imul(hTotal, 16777619) >>> 0;
     }
-  return { encoding: EMBED.encoding, sampleRate: sampleRate,
-           channels: meta.channels, frames: meta.frames,
-           checksum: embedChecksum(sampleRate, meta.channels, meta.frames, bytes),
-           data: bytesToBase64(bytes) };
+    yield { index: i, samples: samples, checksum: fnvFormat(hChunk),
+            data: bytesToBase64(bytes) };
+  }
+  return { checksum: fnvFormat(hTotal), totalSamples: total,
+           chunkCount: chunkCount };
+}
+function buildEmbed(sampleRate, channels, frames, chunks, totalChecksum) {
+  var total = frames * channels;
+  var b64Chars = 0;
+  chunks.forEach(function (c) { b64Chars += c.data.length; });
+  return { encoding: EMBED.encoding, version: EMBED.version,
+           sampleRate: sampleRate, channels: channels, frames: frames,
+           chunkSamples: EMBED.chunkSamples, checksum: totalChecksum,
+           memoryWarning: memoryWarningFor(total, chunks.length, b64Chars),
+           chunks: chunks };
+}
+function encodeClipAudio(channels, sampleRate) {
+  var meta = checkEncodeInput(channels, sampleRate, "clipAudio");
+  var gen = encodeClipAudioChunks(channels, sampleRate);
+  var chunks = [], step;
+  while (!(step = gen.next()).done) chunks.push(step.value);
+  return buildEmbed(sampleRate, meta.channels, meta.frames, chunks,
+                    step.value.checksum);
 }
 function decodeClipAudio(embed) {
-  var r = validateEmbed(embed, "clipAudio", null, true);
-  return { sampleRate: r.sampleRate, frames: r.frames, channelData: r.channelData };
+  var meta = checkEmbedMeta(embed, "clipAudio");
+  var channelData = decodeEmbed(embed, "clipAudio", meta, true);
+  return { sampleRate: meta.sampleRate, frames: meta.frames,
+           channelData: channelData, embedVersion: meta.kind,
+           memoryWarning: meta.memoryWarning };
 }
-function parseEmbedOptions(options) {
+/* Streaming decode: yields {index, samples, values} planar-stream
+ * segments, each chunk's checksum + finiteness verified before it is
+ * yielded; the total checksum is verified when the generator is
+ * exhausted (a mismatch throws instead of returning). Legacy v1 embeds
+ * yield one segment. Return value: {checksum, totalSamples, chunkCount}. */
+function* decodeClipAudioChunks(embed) {
+  var meta = checkEmbedMeta(embed, "clipAudio");
+  if (meta.kind === 1) {
+    var bytes = base64ToBytesStrict(embed.data, meta.total * 4, "clipAudio");
+    var sum = embedChecksum(meta.sampleRate, meta.channels, meta.frames, bytes);
+    if (sum !== embed.checksum)
+      fail("EMBED_CHECKSUM", "clipAudio.checksum mismatch " + embed.checksum +
+           " != " + sum);
+    yield { index: 0, samples: meta.total,
+            values: segmentFromBytes(bytes, meta.total, "clipAudio") };
+    return { checksum: embed.checksum, totalSamples: meta.total, chunkCount: 1 };
+  }
+  var hTotal = fnvStart(chunkedTotalHeader(meta.sampleRate, meta.channels,
+                                           meta.frames));
+  for (var i = 0; i < meta.chunkCount; i++) {
+    var chunk = embed.chunks[i];
+    var cwhat = "clipAudio.chunks[" + i + "]";
+    var cbytes = base64ToBytesStrict(chunk.data, chunk.samples * 4, cwhat);
+    var hChunk = fnvStart(chunkedChunkHeader(i, chunk.samples));
+    for (var j = 0; j < cbytes.length; j++) {
+      hChunk ^= cbytes[j]; hChunk = Math.imul(hChunk, 16777619) >>> 0;
+      hTotal ^= cbytes[j]; hTotal = Math.imul(hTotal, 16777619) >>> 0;
+    }
+    if (fnvFormat(hChunk) !== chunk.checksum)
+      fail("EMBED_CHECKSUM", cwhat + ".checksum mismatch " + chunk.checksum +
+           " != " + fnvFormat(hChunk));
+    yield { index: i, samples: chunk.samples,
+            values: segmentFromBytes(cbytes, chunk.samples, cwhat) };
+  }
+  if (fnvFormat(hTotal) !== embed.checksum)
+    fail("EMBED_CHECKSUM", "clipAudio.checksum mismatch " + embed.checksum +
+         " != " + fnvFormat(hTotal));
+  return { checksum: embed.checksum, totalSamples: meta.total,
+           chunkCount: meta.chunkCount };
+}
+function parseEmbedOptions(options, allowProgress) {
   var opts = options === undefined ? {} : options;
   if (!isPlainObject(opts)) fail("NOT_PLAIN_OBJECT", "options");
   Object.getOwnPropertyNames(opts).forEach(function (k) {
-    if (k !== "maxTotalSamples") fail("UNKNOWN_FIELD", "options." + k);
+    if (k !== "maxTotalSamples" && !(allowProgress && k === "onProgress"))
+      fail("UNKNOWN_FIELD", "options." + k);
     var d = Object.getOwnPropertyDescriptor(opts, k);
     if (!d || !("value" in d)) fail("ACCESSOR_PROPERTY", "options." + k);
   });
@@ -330,7 +606,71 @@ function parseEmbedOptions(options) {
   var max = opts.maxTotalSamples === undefined ? EMBED.maxTotalSamples
     : integer(opts.maxTotalSamples, 1, EMBED.maxTotalSamples,
               "EMBED_SIZE_LIMIT", "options.maxTotalSamples (may only lower the hard cap)");
-  return { maxTotalSamples: max };
+  var onProgress = null;
+  if (opts.onProgress !== undefined) {
+    if (typeof opts.onProgress !== "function")
+      fail("OPTIONS_PROGRESS", "options.onProgress not a function");
+    onProgress = opts.onProgress;
+  }
+  return { maxTotalSamples: max, onProgress: onProgress };
+}
+/* Macrotask yield between chunks so a browser UI stays responsive;
+ * falls back to a microtask where setTimeout is unavailable. */
+function yieldEventLoop() {
+  return new Promise(function (resolve) {
+    if (typeof setTimeout === "function") setTimeout(resolve, 0);
+    else resolve();
+  });
+}
+function reportProgress(onProgress, event) {
+  if (onProgress) onProgress(event);   // callback errors propagate
+}
+/* Async chunked encode: same embed object as encodeClipAudio, but
+ * yields to the event loop between chunks. options: {onProgress}
+ * receiving {phase:"encode", chunkIndex, chunkCount, samplesDone,
+ * totalSamples} after each chunk. */
+async function encodeClipAudioChunked(channels, sampleRate, options) {
+  var opts = parseEmbedOptions(options, true);
+  var meta = checkEncodeInput(channels, sampleRate, "clipAudio");
+  var total = meta.frames * meta.channels;
+  var chunkCount = Math.ceil(total / EMBED.chunkSamples);
+  var gen = encodeClipAudioChunks(channels, sampleRate);
+  var chunks = [], step, done = 0;
+  while (!(step = gen.next()).done) {
+    chunks.push(step.value);
+    done += step.value.samples;
+    reportProgress(opts.onProgress,
+      { phase: "encode", chunkIndex: step.value.index,
+        chunkCount: chunkCount, samplesDone: done, totalSamples: total });
+    if (chunks.length < chunkCount) await yieldEventLoop();
+  }
+  return buildEmbed(sampleRate, meta.channels, meta.frames, chunks,
+                    step.value.checksum);
+}
+/* Async chunked decode: same result as decodeClipAudio, yielding
+ * between chunks; rejects whole on any corruption (partial channel
+ * data is never returned). Legacy v1 decodes as one segment. */
+async function decodeClipAudioChunked(embed, options) {
+  var opts = parseEmbedOptions(options, true);
+  var meta = checkEmbedMeta(embed, "clipAudio");
+  var channelData = [];
+  for (var c = 0; c < meta.channels; c++)
+    channelData.push(new Float32Array(meta.frames));
+  var gen = decodeClipAudioChunks(embed);
+  var step, done = 0, seen = 0;
+  while (!(step = gen.next()).done) {
+    writeSegment(channelData, meta.frames,
+                 step.value.index * EMBED.chunkSamples, step.value.values);
+    done += step.value.samples; seen++;
+    reportProgress(opts.onProgress,
+      { phase: "decode", chunkIndex: step.value.index,
+        chunkCount: meta.chunkCount, samplesDone: done,
+        totalSamples: meta.total });
+    if (seen < meta.chunkCount) await yieldEventLoop();
+  }
+  return { sampleRate: meta.sampleRate, frames: meta.frames,
+           channelData: channelData, embedVersion: meta.kind,
+           memoryWarning: meta.memoryWarning };
 }
 
 function validateNote(n, what) {
@@ -346,7 +686,7 @@ function validateNotes(xs, what) {
   checkArray(xs, what, LIMITS.notesPerList, "NOTES");
   return xs.map(function (n, i) { return validateNote(n, what + "[" + i + "]"); });
 }
-function validateClip(c, what, embedState) {
+function validateClip(c, what, embedState, embedMode) {
   checkKeysOptional(c, ["name", "start", "duration", "notes"], ["audio"], what);
   var out = {
     name: str(c.name, LIMITS.nameChars, "NAME", what + ".name"),
@@ -355,7 +695,8 @@ function validateClip(c, what, embedState) {
     notes: validateNotes(c.notes, what + ".notes")
   };
   if (Object.prototype.hasOwnProperty.call(c, "audio"))
-    out.audio = validateEmbed(c.audio, what + ".audio", embedState, false).embed;
+    out.audio = validateEmbed(c.audio, what + ".audio", embedState, false,
+                              embedMode).embed;
   return out;
 }
 function validatePlugin(p, what) {
@@ -380,7 +721,7 @@ function validatePlugin(p, what) {
     params: params
   };
 }
-function validateTrack(t, what, embedState) {
+function validateTrack(t, what, embedState, embedMode) {
   checkKeys(t, ["name", "gain", "pan", "mute", "solo", "type", "volume",
                 "clips", "plugins", "enabled"], what);
   if (TRACK_TYPES.indexOf(t.type) === -1) fail("TYPE", what + ".type=" + String(t.type));
@@ -395,7 +736,8 @@ function validateTrack(t, what, embedState) {
     type: t.type,
     volume: num(t.volume, 0, 1, "VOLUME", what + ".volume"),
     clips: t.clips.map(function (c, i) {
-      return validateClip(c, what + ".clips[" + i + "]", embedState); }),
+      return validateClip(c, what + ".clips[" + i + "]", embedState,
+                          embedMode); }),
     plugins: t.plugins.map(function (p, i) { return validatePlugin(p, what + ".plugins[" + i + "]"); }),
     enabled: bool(t.enabled, "ENABLED", what + ".enabled")
   };
@@ -420,8 +762,11 @@ function validatePattern(pat) {
 }
 
 /* Returns a normalized deep copy in canonical key order; input unmutated.
- * maxTotalSamples may only lower the embed hard cap (internal callers). */
-function validateProjectInternal(p, maxTotalSamples) {
+ * maxTotalSamples may only lower the embed hard cap (internal callers).
+ * embedMode "meta" checks embed structure/caps without decoding payloads;
+ * only the WithAudio loaders use it, and they decode-verify every clip
+ * before returning, so rejection behaviour is unchanged. */
+function validateProjectInternal(p, maxTotalSamples, embedMode) {
   checkKeys(p, ["version", "name", "tempo", "sampleRate", "tracks", "pattern"], "project");
   if (p.version !== PROJECT_VERSION) fail("VERSION", "version=" + String(p.version));
   checkArray(p.tracks, "tracks", LIMITS.tracks, "TRACKS");
@@ -434,13 +779,13 @@ function validateProjectInternal(p, maxTotalSamples) {
     sampleRate: ALLOWED_SR.indexOf(p.sampleRate) === -1
       ? fail("SAMPLE_RATE", "sampleRate=" + String(p.sampleRate)) : p.sampleRate,
     tracks: p.tracks.map(function (t, i) {
-      return validateTrack(t, "tracks[" + i + "]", embedState); }),
+      return validateTrack(t, "tracks[" + i + "]", embedState, embedMode); }),
     pattern: validatePattern(p.pattern)
   };
   /* Denylist over canonical text with embed data blanked: data is opaque
    * base64 audio, never executed, and coincidental substrings (the token
    * "subprocess" is pure letters) must not false-positive on samples;
-   * blanking also avoids copying up to ~44.7M chars just to scan them.
+   * blanking also avoids copying up to ~357.9M chars just to scan them.
    * All other fields scanned as before. */
   var scrubbed = {
     version: out.version, name: out.name, tempo: out.tempo,
@@ -450,7 +795,10 @@ function validateProjectInternal(p, maxTotalSamples) {
       tc.clips = t.clips.map(function (c) {
         if (!c.audio) return c;
         var cc = Object.assign({}, c);
-        cc.audio = Object.assign({}, c.audio, { data: "" });
+        cc.audio = c.audio.chunks
+          ? Object.assign({}, c.audio, { chunks: c.audio.chunks.map(
+              function (ch) { return Object.assign({}, ch, { data: "" }); }) })
+          : Object.assign({}, c.audio, { data: "" });
         return cc;
       });
       return tc;
@@ -479,9 +827,7 @@ function serializeProject(p) {
  * text is re-validated whole, so what serializes also deserializes.
  * options: { maxTotalSamples } may only lower the hard cap (e.g. to fit
  * browser localStorage). Input project and samples are unmutated. */
-function serializeProjectWithAudio(project, clipAudio, options) {
-  var opts = parseEmbedOptions(options);
-  var base = validateProjectInternal(project, opts.maxTotalSamples);
+function planClipAudio(base, clipAudio, opts) {
   base.tracks.forEach(function (t, ti) {
     t.clips.forEach(function (c, ci) {
       if (c.audio) fail("EMBED_ALREADY_PRESENT",
@@ -493,7 +839,7 @@ function serializeProjectWithAudio(project, clipAudio, options) {
   if (Object.keys(clipAudio).length !== clipAudio.length)
     fail("EMBED_TRACK_COUNT", "clipAudio sparse/extra");
   var totalSamples = 0;
-  var plan = base.tracks.map(function (t, ti) {
+  return base.tracks.map(function (t, ti) {
     var d = Object.getOwnPropertyDescriptor(clipAudio, ti);
     if (!d || !("value" in d)) fail("ACCESSOR_PROPERTY", "clipAudio[" + ti + "]");
     var perClip = clipAudio[ti];
@@ -515,26 +861,82 @@ function serializeProjectWithAudio(project, clipAudio, options) {
       return entry;
     });
   });
-  var embedded = {
+}
+function assembleEmbedded(base, embeds) {
+  return {
     version: base.version, name: base.name, tempo: base.tempo,
     sampleRate: base.sampleRate, pattern: base.pattern,
     tracks: base.tracks.map(function (t, ti) {
       var tc = Object.assign({}, t);
       tc.clips = t.clips.map(function (c, ci) {
-        var entry = plan[ti][ci];
-        if (!entry) return c;
+        if (!embeds[ti][ci]) return c;
         var cc = Object.assign({}, c);
-        cc.audio = encodeClipAudio(entry.channels, entry.sampleRate);
+        cc.audio = embeds[ti][ci];
         return cc;
       });
       return tc;
     })
   };
-  var text = JSON.stringify(validateProjectInternal(embedded, opts.maxTotalSamples),
-                            null, 2) + "\n";
+}
+function embeddedText(embedded, opts, embedMode) {
+  var text = JSON.stringify(
+    validateProjectInternal(embedded, opts.maxTotalSamples, embedMode),
+    null, 2) + "\n";
   if (text.length > EMBED.maxTextChars)
     fail("SIZE_LIMIT", text.length + " chars > " + EMBED.maxTextChars);
   return text;
+}
+function serializeProjectWithAudio(project, clipAudio, options) {
+  var opts = parseEmbedOptions(options);
+  var base = validateProjectInternal(project, opts.maxTotalSamples);
+  var plan = planClipAudio(base, clipAudio, opts);
+  var embeds = plan.map(function (perClip) {
+    return perClip.map(function (entry) {
+      return entry ? encodeClipAudio(entry.channels, entry.sampleRate) : null;
+    });
+  });
+  return embeddedText(assembleEmbedded(base, embeds), opts, "full");
+}
+/* Async chunked serialize: encodes each clip chunk by chunk yielding to
+ * the event loop, then re-verifies every chunk by streaming decode
+ * (discarding segments) before assembling, so what serializes also
+ * deserializes without one long blocking validation pass. Still returns
+ * one JSON string; JSON.stringify itself is a single native operation.
+ * options: { maxTotalSamples, onProgress } with progress events
+ * {phase:"encode"|"verify", trackIndex, clipIndex, chunkIndex,
+ *  chunkCount, samplesDone, totalSamples} (per clip). */
+async function serializeProjectWithAudioChunked(project, clipAudio, options) {
+  var opts = parseEmbedOptions(options, true);
+  var base = validateProjectInternal(project, opts.maxTotalSamples);
+  var plan = planClipAudio(base, clipAudio, opts);
+  var embeds = [];
+  for (var ti = 0; ti < plan.length; ti++) {
+    var perClip = [];
+    for (var ci = 0; ci < plan[ti].length; ci++) {
+      var entry = plan[ti][ci];
+      if (!entry) { perClip.push(null); continue; }
+      var embed = await encodeClipAudioChunked(entry.channels,
+        entry.sampleRate, { onProgress: function (e) {
+          reportProgress(opts.onProgress, Object.assign({}, e,
+            { trackIndex: ti, clipIndex: ci }));
+        } });
+      var gen = decodeClipAudioChunks(embed);
+      var step, done = 0;
+      while (!(step = gen.next()).done) {
+        done += step.value.samples;
+        reportProgress(opts.onProgress,
+          { phase: "verify", trackIndex: ti, clipIndex: ci,
+            chunkIndex: step.value.index, chunkCount: embed.chunks.length,
+            samplesDone: done,
+            totalSamples: embed.frames * embed.channels });
+        if (step.value.index + 1 < embed.chunks.length)
+          await yieldEventLoop();
+      }
+      perClip.push(embed);
+    }
+    embeds.push(perClip);
+  }
+  return embeddedText(assembleEmbedded(base, embeds), opts, "meta");
 }
 
 /* Strict JSON parser: duplicate keys, trailing data, NaN/Infinity tokens,
@@ -598,29 +1000,37 @@ function parseJsonStrict(text) {
     }
   }
   function string() {
+    /* Segment scan: plain runs (e.g. 1.4M-char base64 chunks) are sliced
+     * whole instead of concatenated per char; escapes/control chars keep
+     * the exact strict semantics. */
     var out = "";
     i++;
-    while (i < n) {
-      var c = text[i++];
-      if (c === '"') return out;
-      if (c === "\\") {
-        var e = text[i++];
-        if (e === '"' || e === "\\" || e === "/") out += e;
-        else if (e === "b") out += "\b";
-        else if (e === "f") out += "\f";
-        else if (e === "n") out += "\n";
-        else if (e === "r") out += "\r";
-        else if (e === "t") out += "\t";
-        else if (e === "u") {
-          var hex = text.slice(i, i + 4);
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail("JSON_PARSE", "bad \\u escape at " + i);
-          out += String.fromCharCode(parseInt(hex, 16));
-          i += 4;
-        } else fail("JSON_PARSE", "bad escape at " + (i - 1));
-      } else if (c.charCodeAt(0) < 0x20) fail("JSON_PARSE", "control char in string");
-      else out += c;
+    var segStart = i;
+    for (;;) {
+      var q = text.indexOf('"', i), b = text.indexOf("\\", i);
+      var next = q === -1 ? b : (b === -1 ? q : Math.min(q, b));
+      if (next === -1) fail("JSON_PARSE", "unterminated string");
+      var seg = text.slice(segStart, next);
+      if (/[\u0000-\u001f]/.test(seg))
+        fail("JSON_PARSE", "control char in string");
+      out += seg;
+      if (text[next] === '"') { i = next + 1; return out; }
+      var e = text[next + 1];
+      i = next + 2;
+      if (e === '"' || e === "\\" || e === "/") out += e;
+      else if (e === "b") out += "\b";
+      else if (e === "f") out += "\f";
+      else if (e === "n") out += "\n";
+      else if (e === "r") out += "\r";
+      else if (e === "t") out += "\t";
+      else if (e === "u") {
+        var hex = text.slice(i, i + 4);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail("JSON_PARSE", "bad \\u escape at " + i);
+        out += String.fromCharCode(parseInt(hex, 16));
+        i += 4;
+      } else fail("JSON_PARSE", "bad escape at " + (next + 1));
+      segStart = i;
     }
-    fail("JSON_PARSE", "unterminated string");
   }
   function number() {
     var m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(i));
@@ -644,18 +1054,21 @@ function deserializeProject(text) {
 }
 
 /* Load a project and decode every embedded clip, or reject the whole file
- * (corrupt/truncated/checksum/hostile-count: nothing partial is returned).
- * Accepts v2 with or without clip audio, plus literal v1 (same fields, no
- * audio; upgraded to v2 in the result). Returns:
+ * (corrupt chunk/truncated/checksum/hostile-count: nothing partial is
+ * returned). Accepts project v2 with chunked-v2 or legacy-v1 clip audio
+ * or none, plus literal project v1 (same fields, no audio; upgraded to
+ * v2 in the result). Returns:
  *   { project,            // validated v2 project, embeds retained
  *     sourceVersion,      // 1 | 2 as found in the file
  *     audioPresent,       // true iff at least one clip carries audio
- *     clips: [{ trackIndex, clipIndex, audioPresent,
- *               sampleRate, frames, channelData }],  // channelData null if absent
+ *     clips: [{ trackIndex, clipIndex, audioPresent, embedVersion,
+ *               memoryWarning, sampleRate, frames, channelData }],
+ *               // embedVersion 1|2, nulls/0 when audio absent
  *     audioAbsent: [{ trackIndex, clipIndex }] }
- * options: { maxTotalSamples } may only lower the hard cap. */
-function deserializeProjectWithAudio(text, options) {
-  var opts = parseEmbedOptions(options);
+ * options: { maxTotalSamples } may only lower the hard cap. Embed
+ * structure/caps are validated before any payload decode; each clip is
+ * then decode-verified whole before the result is returned. */
+function parseProjectWithAudio(text, opts) {
   if (typeof text !== "string") fail("NOT_STRING", "project text");
   if (text.length > EMBED.maxTextChars) fail("SIZE_LIMIT", text.length + " chars");
   var obj = parseJsonStrict(text);
@@ -667,26 +1080,82 @@ function deserializeProjectWithAudio(text, options) {
     upgraded.version = PROJECT_VERSION;
     obj = upgraded;
   }
-  var project = validateProjectInternal(obj, opts.maxTotalSamples);
+  var project = validateProjectInternal(obj, opts.maxTotalSamples, "meta");
+  if (sourceVersion === 1)
+    project.tracks.forEach(function (t, ti) {
+      t.clips.forEach(function (c, ci) {
+        if (c.audio) fail("EMBED_VERSION",
+          "tracks[" + ti + "].clips[" + ci + "].audio in v1 project");
+      });
+    });
+  return { project: project, sourceVersion: sourceVersion };
+}
+function clipEntry(ti, ci, dec) {
+  if (!dec)
+    return { trackIndex: ti, clipIndex: ci, audioPresent: false,
+             embedVersion: null, memoryWarning: null,
+             sampleRate: null, frames: 0, channelData: null };
+  return { trackIndex: ti, clipIndex: ci, audioPresent: true,
+           embedVersion: dec.embedVersion,
+           memoryWarning: dec.memoryWarning,
+           sampleRate: dec.sampleRate, frames: dec.frames,
+           channelData: dec.channelData };
+}
+function deserializeProjectWithAudio(text, options) {
+  var opts = parseEmbedOptions(options);
+  var parsed = parseProjectWithAudio(text, opts);
+  var project = parsed.project;
   var clips = [], audioAbsent = [], audioPresent = false;
   project.tracks.forEach(function (t, ti) {
     t.clips.forEach(function (c, ci) {
-      if (c.audio && sourceVersion === 1)
-        fail("EMBED_VERSION", "tracks[" + ti + "].clips[" + ci + "].audio in v1 project");
       if (c.audio) {
-        var dec = decodeClipAudio(c.audio);
+        var what = "tracks[" + ti + "].clips[" + ci + "].audio";
+        var meta = checkEmbedMeta(c.audio, what);
+        var channelData = decodeEmbed(c.audio, what, meta, true);
         audioPresent = true;
-        clips.push({ trackIndex: ti, clipIndex: ci, audioPresent: true,
-                     sampleRate: dec.sampleRate, frames: dec.frames,
-                     channelData: dec.channelData });
+        clips.push(clipEntry(ti, ci,
+          { sampleRate: meta.sampleRate, frames: meta.frames,
+            channelData: channelData, embedVersion: meta.kind,
+            memoryWarning: meta.memoryWarning }));
       } else {
-        clips.push({ trackIndex: ti, clipIndex: ci, audioPresent: false,
-                     sampleRate: null, frames: 0, channelData: null });
+        clips.push(clipEntry(ti, ci, null));
         audioAbsent.push({ trackIndex: ti, clipIndex: ci });
       }
     });
   });
-  return { project: project, sourceVersion: sourceVersion,
+  return { project: project, sourceVersion: parsed.sourceVersion,
+           audioPresent: audioPresent, clips: clips, audioAbsent: audioAbsent };
+}
+/* Async chunked load: same result/rejection as
+ * deserializeProjectWithAudio, but each clip decodes chunk by chunk
+ * yielding to the event loop. JSON parsing itself is one strict pass
+ * (segment-scanned strings). options: { maxTotalSamples, onProgress }
+ * with progress events {phase:"decode", trackIndex, clipIndex,
+ * chunkIndex, chunkCount, samplesDone, totalSamples} (per clip). */
+async function deserializeProjectWithAudioChunked(text, options) {
+  var opts = parseEmbedOptions(options, true);
+  var parsed = parseProjectWithAudio(text, opts);
+  var project = parsed.project;
+  var clips = [], audioAbsent = [], audioPresent = false;
+  for (var ti = 0; ti < project.tracks.length; ti++) {
+    var t = project.tracks[ti];
+    for (var ci = 0; ci < t.clips.length; ci++) {
+      var c = t.clips[ci];
+      if (c.audio) {
+        var dec = await decodeClipAudioChunked(c.audio,
+          { onProgress: function (e) {
+              reportProgress(opts.onProgress, Object.assign({}, e,
+                { trackIndex: ti, clipIndex: ci }));
+            } });
+        audioPresent = true;
+        clips.push(clipEntry(ti, ci, dec));
+      } else {
+        clips.push(clipEntry(ti, ci, null));
+        audioAbsent.push({ trackIndex: ti, clipIndex: ci });
+      }
+    }
+  }
+  return { project: project, sourceVersion: parsed.sourceVersion,
            audioPresent: audioPresent, clips: clips, audioAbsent: audioAbsent };
 }
 
@@ -857,8 +1326,14 @@ var FlowDAWProject = {
   validateProject: validateProject, serializeProject: serializeProject,
   deserializeProject: deserializeProject, panGains: panGains,
   encodeClipAudio: encodeClipAudio, decodeClipAudio: decodeClipAudio,
+  encodeClipAudioChunks: encodeClipAudioChunks,
+  decodeClipAudioChunks: decodeClipAudioChunks,
+  encodeClipAudioChunked: encodeClipAudioChunked,
+  decodeClipAudioChunked: decodeClipAudioChunked,
   serializeProjectWithAudio: serializeProjectWithAudio,
   deserializeProjectWithAudio: deserializeProjectWithAudio,
+  serializeProjectWithAudioChunked: serializeProjectWithAudioChunked,
+  deserializeProjectWithAudioChunked: deserializeProjectWithAudioChunked,
   mixdown: mixdown, mixdownProject: mixdownProject,
   encodeWav16: encodeWav16, exportMixdownWav: exportMixdownWav
 };

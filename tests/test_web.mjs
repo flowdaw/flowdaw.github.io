@@ -274,7 +274,7 @@ check("honest labels present", html.includes("Stage 6 · Space") && html.include
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", moduleSrcs.length === 25 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 27 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&

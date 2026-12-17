@@ -1,4 +1,6 @@
 // Oracle tests for clip-audio embedding in flowdaw-project.js.
+// Chunked v2 embed emission + legacy v1 load; chunk-specific oracle is
+// tests/test_project_chunked.mjs.
 // Run: node tests/test_project_embed.mjs   (exit 1 on any failure)
 // Written before the implementation. Expected behaviour derived from the
 // task contract: Float32-exact base64 embed, sr/channels/frames/checksum,
@@ -59,8 +61,11 @@ check("embed API + declared caps present", () => {
   for (const k of ["encodeClipAudio", "decodeClipAudio",
                    "serializeProjectWithAudio", "deserializeProjectWithAudio"])
     assert.equal(typeof P[k], "function", k);
-  assert.equal(P.EMBED.encoding, "f32le-base64");
-  assert.equal(P.EMBED.maxTotalSamples, 8388608);
+  assert.equal(P.EMBED.encoding, "f32le-base64-chunked");
+  assert.equal(P.EMBED.legacyEncoding, "f32le-base64");
+  assert.equal(P.EMBED.chunkSamples, 262144);
+  assert.equal(P.EMBED.maxTotalSamples, 67108864);
+  assert.equal(P.EMBED.legacyMaxTotalSamples, 8388608);
   assert.equal(P.EMBED.maxChannels, 8);
   assert.ok(P.EMBED.maxTextChars >= 4 * Math.ceil(4 * P.EMBED.maxTotalSamples / 3),
             "text cap can hold a max-size embed");
@@ -71,13 +76,16 @@ check("encode->decode stereo exact (max diff 0, bit-exact)", () => {
   const L = samples(4800, 11), R = samples(4800, 22);
   const emb = P.encodeClipAudio([L, R], 48000);
   assert.deepEqual(Object.keys(emb),
-    ["encoding", "sampleRate", "channels", "frames", "checksum", "data"]);
-  assert.equal(emb.encoding, "f32le-base64");
+    ["encoding", "version", "sampleRate", "channels", "frames",
+     "chunkSamples", "checksum", "memoryWarning", "chunks"]);
+  assert.equal(emb.encoding, "f32le-base64-chunked");
+  assert.equal(emb.version, 2);
   assert.equal(emb.sampleRate, 48000);
   assert.equal(emb.channels, 2);
   assert.equal(emb.frames, 4800);
   assert.match(emb.checksum, /^fnv1a32:[0-9a-f]{8}$/);
-  assert.equal(emb.data.length, 4 * Math.ceil(4 * 9600 / 3));
+  assert.equal(emb.chunks.length, 1);
+  assert.equal(emb.chunks[0].data.length, 4 * Math.ceil(4 * 9600 / 3));
   const dec = P.decodeClipAudio(emb);
   assert.equal(dec.sampleRate, 48000);
   assert.equal(dec.frames, 4800);
@@ -145,8 +153,12 @@ check("large-ish round-trip exact (1M samples mono) + size arithmetic", () => {
   const back = P.deserializeProjectWithAudio(text);
   const ms = Date.now() - t0;
   assertExact(back.clips[0].channelData[0], a, "1M");
-  const b64 = JSON.parse(text).tracks[0].clips[0].audio.data.length;
-  assert.equal(b64, 4 * Math.ceil(4000000 / 3));        // 4/3 inflation over raw bytes
+  const chunks = JSON.parse(text).tracks[0].clips[0].audio.chunks;
+  const b64 = chunks.reduce((n, c) => n + c.data.length, 0);
+  // per-chunk 4/3 inflation over raw bytes (3 full chunks + remainder)
+  const want = chunks.reduce((n, c) => n + 4 * Math.ceil(4 * c.samples / 3), 0);
+  assert.equal(b64, want);
+  assert.deepEqual(chunks.map(c => c.samples), [262144, 262144, 262144, 213568]);
   console.log("  info 1M-sample text=" + text.length + " chars b64=" + b64 + " roundtripMs=" + ms);
 });
 
@@ -187,13 +199,14 @@ const mutateEmbed = (text, fn) => {
 check("corrupt base64 char / checksum / metadata rejected", () => {
   const text = embeddedText();
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
-    a.data = (a.data[0] === "A" ? "B" : "A") + a.data.slice(1); })), "CHECKSUM");
+    a.chunks[0].data = (a.chunks[0].data[0] === "A" ? "B" : "A") +
+      a.chunks[0].data.slice(1); })), "CHECKSUM");
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
     a.checksum = "fnv1a32:00000000"; })), "CHECKSUM");
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
     a.sampleRate = 44100; })), "CHECKSUM");           // checksum binds metadata
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
-    a.data = "!" + a.data.slice(1); })), "BASE64");
+    a.chunks[0].data = "!" + a.chunks[0].data.slice(1); })), "BASE64");
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
     a.encoding = "f32be-base64"; })), "ENCODING");
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
@@ -204,17 +217,18 @@ check("corrupt base64 char / checksum / metadata rejected", () => {
 check("truncated / extended data and truncated JSON rejected", () => {
   const text = embeddedText();
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
-    a.data = a.data.slice(0, -4); })), "EMBED");
+    a.chunks[0].data = a.chunks[0].data.slice(0, -4); })), "EMBED");
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
-    a.data = a.data + "AAAA"; })), "EMBED");
+    a.chunks[0].data = a.chunks[0].data + "AAAA"; })), "EMBED");
   throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, a => {
-    a.data = a.data.slice(0, 10); })), "EMBED");
+    a.chunks[0].data = a.chunks[0].data.slice(0, 10); })), "EMBED");
   throwsCode(() => P.deserializeProjectWithAudio(text.slice(0, text.length - 50)), "JSON");
   // non-canonical pad bits: 1 frame mono = 4 bytes -> b64 "AAAAAA==";
   // the char before "==" carries only 2 payload bits, its low 4 must be 0
   const one = P.encodeClipAudio([new Float32Array([0])], 48000);
-  assert.equal(one.data, "AAAAAA==");
-  const bad = { ...one, data: one.data.slice(0, 5) + "B==" };
+  assert.equal(one.chunks[0].data, "AAAAAA==");
+  const bad = JSON.parse(JSON.stringify(one));
+  bad.chunks[0].data = one.chunks[0].data.slice(0, 5) + "B==";
   throwsCode(() => P.decodeClipAudio(bad), "BASE64");
 });
 check("hostile counts rejected before allocation", () => {
@@ -231,7 +245,8 @@ check("hostile counts rejected before allocation", () => {
     ["channels true", a => a.channels = true, "EMBED"],
     ["sampleRate 100", a => a.sampleRate = 100, "EMBED"],
     ["sampleRate 48000.5", a => a.sampleRate = 48000.5, "EMBED"],
-    ["data not string", a => a.data = 42, "EMBED"],
+    ["chunk data not string", a => a.chunks[0].data = 42, "EMBED"],
+    ["chunks not array", a => a.chunks = "x", "EMBED"],
     ["checksum format", a => a.checksum = "deadbeef", "CHECKSUM"],
   ]) throwsCode(() => P.deserializeProjectWithAudio(mutateEmbed(text, fn)), code);
 });
@@ -239,15 +254,17 @@ check("crafted NaN/Inf payload with valid checksum rejected", () => {
   // Build payload by hand: encode 0, then flip bytes to NaN and fix checksum
   // using the module's own encoder on a finite neighbour is impossible, so
   // recompute FNV-1a32 here independently (spec: header + raw bytes).
-  const emb = P.encodeClipAudio([new Float32Array([0, 0])], 48000);
-  const bytes = Buffer.from(emb.data, "base64");
+  // legacy v1 embed built by hand (chunked-v2 NaN case is in
+  // test_project_chunked.mjs)
+  const bytes = Buffer.alloc(8);
   bytes.writeUInt32LE(0x7fc00000, 0);                       // NaN
   let h = 2166136261 >>> 0;
   const header = "f32le-base64|48000|1|2|";
   for (const b of Buffer.concat([Buffer.from(header, "ascii"), bytes])) {
     h ^= b; h = Math.imul(h, 16777619) >>> 0;
   }
-  const evil = { ...emb, data: bytes.toString("base64"),
+  const evil = { encoding: "f32le-base64", sampleRate: 48000, channels: 1,
+                 frames: 2, data: bytes.toString("base64"),
                  checksum: "fnv1a32:" + h.toString(16).padStart(8, "0") };
   throwsCode(() => P.decodeClipAudio(evil), "NON_FINITE");
 });

@@ -86,7 +86,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-8</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-10</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -130,7 +130,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <span class="small" id="seqState" aria-live="polite"></span></div>
 <div class="gridwrap"><div id="seqGrid" role="group" aria-label="Step sequencer grid"></div></div>
 <h3>Project</h3>
-<p class="small">Save/load tempo, mixer, piano notes and sequencer pattern as validated JSON (schema v2), with clip audio embedded as base64 Float32 (cap 8,388,608 samples total, about 87 s stereo at 48 kHz; over-cap saves fall back to no-audio JSON and say so in the log — never silently). Legacy projects without embedded audio still load; re-load WAV files for clips flagged audio-absent. Export renders track clips through mixer gain/pan/mute/solo to a 16-bit TPDF WAV.</p>
+<p class="small">Save/load tempo, mixer, piano notes and sequencer pattern as validated JSON (schema v2), with clip audio embedded as base64 Float32 (chunked v2 cap 67,108,864 samples total, about 11.7 min stereo at 48 kHz, memory warning embedded; over-cap saves fall back to no-audio JSON and say so in the log — never silently). Legacy projects without embedded audio still load; re-load WAV files for clips flagged audio-absent. Export renders track clips through mixer gain/pan/mute/solo to a 16-bit TPDF WAV.</p>
 <div class="row"><button id="projSave" type="button">Save project JSON</button>
 <label class="filebtn" for="projFile">Load project JSON</label>
 <input id="projFile" type="file" accept=".json,application/json">
@@ -353,6 +353,19 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <span class="small" id="vocalState" aria-live="polite">Not applied yet</span></div>
 </section>
 
+<section class="card" aria-label="Realtime preview and worker queue">
+<h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. FINISH and spectral limiter Apply run in a Web Worker queue when available (phase progress, cancellable); otherwise labelled main-thread fallback may pause.</p>
+<div class="row">
+<label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
+<label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
+<label class="ctl">Comp thr dB<input id="rtCompThr" type="number" min="-60" max="0" step="1" value="-24"></label>
+<button id="rtPlay" class="primary" type="button">Play realtime preview</button>
+<button id="rtBypass" type="button">Bypass preview</button>
+<button id="queueCancel" type="button">Cancel queued Apply</button>
+<span class="small" id="rtState" aria-live="polite">Preview not started · queue idle</span></div>
+</section>
+
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
@@ -400,6 +413,8 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-vocal.js"></script>
 <script src="flowdaw-space.js"></script>
 <script src="flowdaw-truepeak.js"></script>
+<script src="flowdaw-worker.js"></script>
+<script src="flowdaw-realtime.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -1091,7 +1106,7 @@ $("projSave").addEventListener("click",async()=>{
   }catch(err){
     if(!/EMBED_SIZE_LIMIT/.test(err.message))throw err;
     text=FlowDAWProject.serializeProject(buildProject());
-    note="clip audio too large to embed (EMBED_SIZE_LIMIT, cap 8,388,608 samples) — saved WITHOUT clip audio, re-load WAV files after loading";
+    note="clip audio too large to embed (EMBED_SIZE_LIMIT, cap 67,108,864 samples) — saved WITHOUT clip audio, re-load WAV files after loading";
     log("Project save: "+note,"warn");
   }
   downloadBlob(new Blob([text],{type:"application/json"}),"flowdaw-project.json");
@@ -1230,6 +1245,18 @@ renderMixer();renderPiano();renderSequencer();
      else{try{await run();}catch(e){log("ERROR "+name+": "+e.message,"bad");}}
    }finally{if(btn){btn.disabled=false;btn.textContent=origText;}}
  };}
+ let applyRunner=null,applyToken=null;
+ async function runJob(name,args,fallback){
+   if(typeof FlowDAWWorker==="undefined"||typeof location==="undefined"||!/^https?:$/.test(location.protocol))return fallback(...args);
+   if(!applyRunner){const cfg=FlowDAWWorker.applyJobConfig(new URL(".",location.href).href);
+     applyRunner=FlowDAWWorker.createWorkerRunner({...cfg,fallback:{finish:(...a)=>FlowDAWFinish.applyFinish(...a),spectral:(...a)=>FlowDAWSpectralLimiter.process(...a)}});}
+   applyToken=FlowDAWWorker.createCancelToken();
+   const st=$("rtState");if(st)st.textContent="Queued Apply: "+name+" running (phase progress, no fake %)…";
+   try{const r=await applyRunner.run(name,args,{token:applyToken,onProgress:p=>{if(st)st.textContent="Queued Apply: "+name+" "+p.phase+" · mode "+applyRunner.mode();}});
+     if(st)st.textContent="Queued Apply: "+name+" done · mode "+applyRunner.mode()+(applyRunner.workerUsed()?" (worker proven)":" (main-thread fallback)");
+     return r;}finally{applyToken=null;}
+ }
+ if($("queueCancel"))$("queueCancel").addEventListener("click",()=>{if(applyToken){applyToken.cancel();log("Queued Apply cancel requested","warn");}else log("Queued Apply: nothing running","warn");});
  function srcChans(){if(!srcBuf)return null;const c=[];
    for(let i=0;i<srcBuf.numberOfChannels;i++)c.push(srcBuf.getChannelData(i));
    return{chans:c,sr:srcBuf.sampleRate};}
@@ -1244,14 +1271,14 @@ renderMixer();renderPiano();renderSequencer();
  const amt=$("finishAmt"),pres=$("finishPreserve");
  if(amt)amt.addEventListener("input",()=>{$("finishVal").textContent=amt.value;});
  if(pres)pres.addEventListener("input",()=>{$("preserveVal").textContent=pres.value+"%";});
- if($("finishApply"))$("finishApply").addEventListener("click",safe("finish",()=>{
+ if($("finishApply"))$("finishApply").addEventListener("click",safe("finish",async()=>{
    if(typeof FlowDAWFinish==="undefined")throw new Error("finish module missing");
    const src=srcChans();if(!src){$("finishState").textContent="Load audio first";log("FINISH: no audio loaded","warn");return;}
    const L=src.chans[0],R=src.chans[1]||src.chans[0];
    let inLufs=null;
    if(typeof FlowDAWValidation!=="undefined"){try{inLufs=FlowDAWValidation.integratedLufs(src.chans,src.sr);}catch(e){}}
-   const r=FlowDAWFinish.applyFinish(L,R,src.sr,{amount:Number(amt.value),
-     vibe:$("finishVibe").value,preserve:Number(pres.value)/100,inputLufs:inLufs});
+   const fopts={amount:Number(amt.value),vibe:$("finishVibe").value,preserve:Number(pres.value)/100,inputLufs:inLufs};
+   const r=await runJob("finish",[L,R,src.sr,fopts],(...a)=>FlowDAWFinish.applyFinish(...a));
    finishChans=[Float32Array.from(r.left),Float32Array.from(r.right)];finishSr=src.sr;
    $("finishPlay").disabled=false;
    let msg="FINISH "+r.macro.amount+" "+r.macro.vibe+" preserve "+pres.value+
@@ -1357,11 +1384,12 @@ renderMixer();renderPiano();renderSequencer();
    log(label+" -> processed output, Play/Download enabled, peak "+fmtDb(dbAmp(st.peak)),"ok");return st;}
  function baseChans(){const wet=wetChans(),src=srcChans();
    return wet||(src?{chans:src.chans,sr:src.sr,label:"original"}:null);}
- if($("specApply"))$("specApply").addEventListener("click",safe("spec",()=>{
+ if($("specApply"))$("specApply").addEventListener("click",safe("spec",async()=>{
    if(typeof FlowDAWSpectralLimiter==="undefined")throw new Error("spectral limiter module missing");
    const base=baseChans();if(!base){$("specState").textContent="Load audio first";return;}
-   const r=FlowDAWSpectralLimiter.process(base.chans.map(c=>Float64Array.from(c)),base.sr,
-     {mode:$("specMode").value,thresholdDb:Number($("specThr").value),driveDb:Number($("specDrive").value),ceilingDb:-1,masking:true});
+   const schans=base.chans.map(c=>Float64Array.from(c));
+   const sopts={mode:$("specMode").value,thresholdDb:Number($("specThr").value),driveDb:Number($("specDrive").value),ceilingDb:-1,masking:true};
+   const r=await runJob("spectral",[schans,base.sr,sopts],(...a)=>FlowDAWSpectralLimiter.process(...a));
    if(!r.applied){$("specState").textContent="Limiter fail-closed, output unchanged";log("Spectral limiter fail-closed","warn");return;}
    setOut(r.channels,base.sr,"Spectral limiter "+r.mode);
    const gr=r.grMaxDb,wrap=$("specGr");wrap.innerHTML="";
@@ -1607,6 +1635,30 @@ renderMixer();renderPiano();renderSequencer();
      " · measured GR max "+r.stats.grMaxDb.toFixed(1)+" dB peak "+r.stats.peakIn.toFixed(3)+
      " -> "+r.stats.peakOut.toFixed(3);
    log("Vocal Assistant "+r.chain.style+" GRmax "+r.stats.grMaxDb.toFixed(1)+"dB","ok");
+ }));
+
+ /* Realtime preview wiring */
+ let rtChain=null,rtBypassed=false;
+ if($("rtPlay"))$("rtPlay").addEventListener("click",safe("rt",()=>{
+   if(typeof FlowDAWRealtime==="undefined")throw new Error("realtime module missing");
+   const base=baseChans();if(!base){$("rtState").textContent="Load audio first";return;}
+   const c=ctx();c.resume();
+   if(rtChain)rtChain.dispose();
+   rtChain=FlowDAWRealtime.createInsertChain(c,{eq:{frequencyHz:Number($("rtEqFreq").value),gainDb:Number($("rtEqGain").value)},compressor:{thresholdDb:Number($("rtCompThr").value)}});
+   if(!rtChain){$("rtState").textContent="Realtime preview refused (invalid settings/context)";return;}
+   const buf=c.createBuffer(base.chans.length,base.chans[0].length,base.sr);
+   for(let i=0;i<base.chans.length;i++)buf.copyToChannel(Float32Array.from(base.chans[i],v=>Math.max(-1,Math.min(1,v))),i);
+   const srcNode=c.createBufferSource();srcNode.buffer=buf;
+   rtChain.connectSource(srcNode);rtChain.connectDestination(c.destination);
+   stopPlay();playing=srcNode;$("stop").disabled=false;srcNode.start();
+   const lat=rtChain.latency();
+   $("rtState").textContent="Realtime preview playing (preview only, not render) · latency "+(lat.totalSec===null?"unknown (browser did not report both)":(lat.totalSec*1000).toFixed(1)+" ms reported");
+   log("Realtime preview started, latency "+(lat.totalSec===null?"unknown":lat.totalSec),"ok");
+ }));
+ if($("rtBypass"))$("rtBypass").addEventListener("click",safe("rt",()=>{
+   if(!rtChain){$("rtState").textContent="Start preview first";return;}
+   rtBypassed=!rtBypassed;rtChain.setBypassed(rtBypassed);
+   $("rtState").textContent="Realtime preview "+(rtBypassed?"bypassed (click-free crossfade)":"active");
  }));
 
 })();

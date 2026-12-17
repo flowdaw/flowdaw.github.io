@@ -497,3 +497,31 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   clip audio (labelled fallback). One clip per track restored.
 - Audible playback UNVERIFIED here; Manager PC retest deciding proof.
 - Push commit + live read-back: follow-up entry after Pages lag.
+
+### Follow-up 2026-12-17 — web-9 push + live read-back
+- First push-files attempt timed out after approval with no result;
+  remote head verified unchanged (bdc8a8a0…) before one retry, no
+  double-push. Retry pushed commit
+  `d7104d51005560487c6c67206f511def996d4b0e` (18 paths, approval
+  approved). Sync record appended (25 entries).
+- Live read-back after Pages lag (2 stale 104,942 B reads):
+  https://flowdaw.github.io/ 200, 119,051 B, sha256
+  92cae39c7e898e8ae07c53aa63485d13d0394cd2f15f368eb348fab9d88b92a6,
+  cmp IDENTICAL. flowdaw-space.js 200 11,178 B cmp IDENTICAL,
+  flowdaw-truepeak.js 200 16,141 B cmp IDENTICAL,
+  flowdaw-project.js 200 40,500 B cmp IDENTICAL.
+- This follow-up is local only, not yet pushed. Audible UNVERIFIED;
+  Manager PC retest deciding proof.
+
+### 2026-12-17 web-10 worker queue + chunked embed + realtime preview
+- Worker queue oracle 79/79, realtime 58/58, chunked embed 12/12,
+  web suite 125 PASS TOTAL FAILs=0 exit 0 (172s run).
+- FINISH + spectral Apply routed via worker queue with labelled
+  main-thread fallback, cancel button, phase progress no fake %.
+- Embed cap 67,108,864 samples chunked v2 (~11.7 min stereo 48k),
+  per-chunk checksum, legacy v1 load, memory warning field.
+- Realtime EQ+comp preview wired, preview-only, latency unknown
+  unless browser reports both; offline Apply render truth.
+- index 123,500 B sha256 3c1c0582... docs identical.
+- Reds: browser Blob-worker + audible PC retest owed; other Apply
+  handlers still sync; JSON parse/stringify single ops.
