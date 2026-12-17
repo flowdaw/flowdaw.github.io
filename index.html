@@ -150,7 +150,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 <p class="small">Press <b>Generate demo tone</b> below or upload a WAV: the clip lands on the armed track. Arm another track and load again to build up 4 tracks. Drag a clip to move it. Click the ruler or a lane to seek. Space plays/pauses.</p>
 <div class="transport" role="group" aria-label="DAW transport">
 <button id="dawStart" type="button" aria-label="Return to start">⏮ Start</button>
-<button id="dawPlay" class="primary" type="button" aria-label="Play DAW timeline" aria-pressed="false" disabled>▶ Play</button>
+<button id="dawPlay" class="primary" type="button" aria-label="Play DAW timeline" aria-pressed="false">▶ Play</button>
 <button id="dawStop" type="button" aria-label="Stop DAW timeline">⏹ Stop</button>
 <button id="dawLoop" type="button" aria-label="Loop DAW timeline" aria-pressed="false">Loop</button>
 <label class="ctl">Piano+drums loop-lock<input id="loopLock" type="checkbox" checked></label>
@@ -176,7 +176,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 <button id="autosaveClear" type="button">Clear autosave</button>
 <span class="small" id="autosaveState" aria-live="polite">Autosave: on (local, this browser)</span>
 </div>
-<p class="small" id="dawState" aria-live="polite">Stopped. Add audio to a track to enable Play.</p>
+<p class="small" id="dawState" aria-live="polite">Ready: press Play for piano+drums loop, or Generate demo tone / upload WAV for a track clip.</p>
 <label class="ctl">Playhead position (bars)<input id="dawSeek" type="range" min="0" max="8" step="0.01" value="0" aria-label="Playhead position in bars"></label>
 <div class="tlwrap"><div class="tlinner" id="tlInner">
 <div class="ruler" id="dawRuler" role="button" tabindex="0" aria-label="Timeline ruler, click to seek"></div>
@@ -260,6 +260,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 <div class="meters">
 <div class="meter"><span>Input peak</span><b id="mIn">—</b><div class="bar"><i id="bIn"></i></div></div>
 <div class="meter"><span>Output peak</span><b id="mOut">—</b><div class="bar"><i id="bOut"></i></div></div>
+<div class="meter"><span>Input RMS</span><b id="mInRms">—</b></div>
 <div class="meter"><span>Output RMS</span><b id="mRms">—</b></div>
 <div class="meter"><span>Samples over 1.0 pre-limiter · TP max GR</span><b id="mClip">—</b></div>
 </div>
@@ -665,7 +666,7 @@ async function encodeWav16BlobAsync(channels,sr,onProg){
     await new Promise(r=>setTimeout(r,0));}
   return new Blob([buf],{type:"audio/wav"});}
 
-let actx=null,srcBuf=null,outChannels=null,outSr=48000,playing=null,cancelFlag=false;
+let actx=null,srcBuf=null,outChannels=null,outSr=48000,playing=null,cancelFlag=false,codecDet=null;
 /* Heavy offline work (validate, Stage 6/7) routes through the worker
    queue bridge installed by the integration wiring below; the bridge's
    fallback map is the single labelled main-thread twin. Bridge absent
@@ -685,7 +686,7 @@ function showMeter(id,bar,peak){$(id).textContent=fmtDb(dbAmp(peak));
 function setSource(buf,name){srcBuf=buf;outChannels=null;codecDet=null;if($("codecNotch"))$("codecNotch").disabled=true;if($("codecResult"))$("codecResult").textContent="Not scanned yet";if($("codecOut"))$("codecOut").textContent="";if($("repairState"))$("repairState").textContent="Not scanned yet";
   $("srcInfo").textContent=name+": "+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s";
   const chans=[];for(let c=0;c<buf.numberOfChannels;c++)chans.push(buf.getChannelData(c));
-  showMeter("mIn","bIn",stats(chans).peak);
+  const _st=stats(chans);showMeter("mIn","bIn",_st.peak);if($("mInRms"))$("mInRms").textContent=fmtDb(dbAmp(_st.rms));
   $("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
   $("process").disabled=false;$("playIn").disabled=false;
   $("playOut").disabled=true;$("download").disabled=true;
@@ -1014,7 +1015,9 @@ const FlowDAWPro={
    if(!out.length||Math.abs(m.t-out[out.length-1].t)>0.01)out.push(m);});return out;},
  nextMarkerName:i=>["Intro","Verse","Chorus","Break","Drop","Bridge","Outro"][i%7]+(i>=7?" "+(Math.floor(i/7)+1):""),
  peakDb:data=>{let p=0;for(let i=0;i<data.length;i++)p=Math.max(p,Math.abs(data[i]||0));
-   return p>0?20*Math.log10(p):-Infinity;}
+   return p>0?20*Math.log10(p):-Infinity;},
+ rmsDb:data=>{if(!data||!data.length)return -Infinity;let s=0;for(let i=0;i<data.length;i++){const v=data[i]||0;s+=v*v;}
+   const r=Math.sqrt(s/data.length);return r>0?20*Math.log10(r):-Infinity;}
 };
 /*PRO-MATH-END*/
 const TRACK_COLORS=["#2dd4bf","#f472b6","#3ddc97","#ffd166","#ff6b81","#ff9f43"];
@@ -1207,7 +1210,7 @@ window.addEventListener("keydown",e=>{if(e.code!=="Space"&&e.key!==" ")return;
  const tag=e.target&&e.target.tagName;
  if(tag==="INPUT"||tag==="SELECT"||tag==="TEXTAREA"||tag==="BUTTON")return;
  e.preventDefault();daw.playing?dawPause():dawPlay();});
-dawRenderRuler();dawRenderTracks();dawUpdatePlayhead();
+dawRenderRuler();dawRenderTracks();dawUpdatePlayhead();window.FlowDAWPro=FlowDAWPro;
 
 
 /* ===== Mixer / piano / sequencer / project (module wiring) ===== */
@@ -1710,7 +1713,10 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    try{return await fn();}
    finally{applyLockDepth--;
      if(applyLockDepth===0&&applyLockPrev){for(const id of APPLY_LOCK_IDS){const el=$(id);
-       if(el&&id in applyLockPrev)el.disabled=applyLockPrev[id];}applyLockPrev=null;}}}
+       if(el&&id in applyLockPrev)el.disabled=applyLockPrev[id];}applyLockPrev=null;
+     /* Lock restore must not re-disable controls the job just enabled. */
+     if(typeof outChannels!=="undefined"&&outChannels){if($("playOut"))$("playOut").disabled=false;if($("download"))$("download").disabled=false;}
+     if(typeof srcBuf!=="undefined"&&srcBuf){if($("process"))$("process").disabled=false;if($("playIn"))$("playIn").disabled=false;}}}}
  /* Single labelled main-thread fallback map (identical sync calls). */
  const applyFallbacks={
    finish:(...a)=>FlowDAWFinish.applyFinish(...a),spectral:(...a)=>FlowDAWSpectralLimiter.process(...a),
@@ -1760,7 +1766,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
  function playChans(chans,sr){const buf=ctx().createBuffer(chans.length,chans[0].length,sr);
    for(let c=0;c<chans.length;c++)buf.copyToChannel(Float32Array.from(chans[c],v=>Math.max(-1,Math.min(1,v))),c);
    playBuffer(buf);}
- let finishChans=null,finishSr=48000,listenMode="master",codecDet=null;
+ let finishChans=null,finishSr=48000,listenMode="master";
 
  /* FINISH + health */
  const amt=$("finishAmt"),pres=$("finishPreserve");
