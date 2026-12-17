@@ -86,7 +86,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-5</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-6</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -224,7 +224,78 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <button id="oscPlay" type="button">▶ Play oscillator 1 s</button>
 <span class="small" id="oscState" aria-live="polite"></span>
 </div>
-<p class="small">Not built yet, labelled not faked: modal-instrument UI, per-track FX inserts, waveform trim/edit. Meters above are peak/RMS/clip counts from real samples.</p>
+<p class="small">Meters above are peak/RMS/clip counts from real samples. Spectral limiter, tri-engine reverb, grab EQ, layers, repair and studio tools are wired in sections 7-9 below.</p>
+</section>
+
+<section class="card" aria-label="Spectral limiter and tri-engine reverb">
+<h2 style="margin-top:0">7 · Spectral limiter (32 Bark bands) + Tri-Engine Reverb</h2>
+<p class="small">Per-band detector with masking model: only bands over their masked threshold get gain reduction, shown per band below. Transparent = spectral only; Loud = spectral + clipper. Reverb: early diffused + late FDN tail + sub-80 Hz engine, each level real.</p>
+<div class="row">
+<label class="ctl">Mode<select id="specMode"><option value="transparent">Transparent</option><option value="loud">Loud (+clipper)</option></select></label>
+<label class="ctl">Threshold dB<input id="specThr" type="number" min="-30" max="0" step="1" value="-9"></label>
+<label class="ctl">Drive dB<input id="specDrive" type="number" min="0" max="18" step="1" value="6"></label>
+<button id="specApply" class="primary" type="button">Apply spectral limiter</button>
+<b id="specState">Not applied yet</b></div>
+<div id="specGr" aria-label="Gain reduction per band" style="display:flex;gap:2px;align-items:flex-end;height:64px;margin-top:10px"></div>
+<p class="small" id="specGrText">GR per band appears here (32 Bark bands, low to high).</p>
+<div class="row" style="margin-top:10px">
+<label class="ctl">Early<input id="rvEarly" type="range" min="0" max="150" value="50"></label>
+<label class="ctl">Late<input id="rvLate" type="range" min="0" max="150" value="60"></label>
+<label class="ctl">Sub-80<input id="rvSub" type="range" min="0" max="150" value="40"></label>
+<label class="ctl">Late decay s<input id="rvDecay" type="number" min="0.2" max="8" step="0.1" value="2.2"></label>
+<button id="rvApply" class="primary" type="button">Apply tri-engine reverb</button>
+<span class="small" id="rvState" aria-live="polite"></span></div>
+</section>
+
+<section class="card" aria-label="Grab EQ layers repair">
+<h2 style="margin-top:0">8 · Spectrum Grab EQ + Layers + Repair Assistant</h2>
+<p class="small">Click the spectrum strip to grab a band at that frequency with the gain below; snapshots A/B/C/D store and recall in one click. Layers separate tonal/transient/noise (sum = input). Repair detects clip/click/hum/noise/reverb/sibilance/mouth-click with confidence, only-improving gate.</p>
+<canvas id="grabCanvas" width="720" height="70" style="width:100%;height:70px;background:#111;border-radius:8px;cursor:crosshair" aria-label="Spectrum strip, click to grab EQ band"></canvas>
+<div class="row" style="margin-top:8px">
+<label class="ctl">Grab gain dB<input id="grabGain" type="number" min="-12" max="12" step="0.5" value="-4"></label>
+<button id="grabApply" class="primary" type="button">Apply grab EQ</button>
+<button id="grabClear" type="button">Clear bands</button>
+<span class="small" id="grabState">No bands yet — click spectrum</span></div>
+<div class="row" style="margin-top:8px"><span class="small">Snapshots:</span>
+<button type="button" data-snap-store="A">Store A</button><button type="button" data-snap-recall="A">Recall A</button>
+<button type="button" data-snap-store="B">Store B</button><button type="button" data-snap-recall="B">Recall B</button>
+<button type="button" data-snap-store="C">Store C</button><button type="button" data-snap-recall="C">Recall C</button>
+<button type="button" data-snap-store="D">Store D</button><button type="button" data-snap-recall="D">Recall D</button></div>
+<div class="row" style="margin-top:10px">
+<button id="layersRun" class="primary" type="button">Separate layers</button>
+<button id="layerTonal" type="button" disabled>Play tonal</button>
+<button id="layerTransient" type="button" disabled>Play transient</button>
+<button id="layerNoise" type="button" disabled>Play noise</button>
+<span class="small" id="layersState" aria-live="polite"></span></div>
+<div class="row" style="margin-top:10px">
+<button id="repairScan" class="primary" type="button">Scan repair issues</button>
+<label class="ctl">Intensity<select id="repairIntensity"><option value="light">Light</option><option value="medium" selected>Medium</option><option value="aggressive">Aggressive</option></select></label>
+<button id="repairApply" type="button">Apply repair</button>
+<span class="small" id="repairState" aria-live="polite">Not scanned yet</span></div>
+</section>
+
+<section class="card" aria-label="Studio tools">
+<h2 style="margin-top:0">9 · Studio: modal instrument, track FX, waveform edit</h2>
+<p class="small">Modal struck-resonator instrument, track-FX insert (lowpass + drive + feedback delay), waveform trim/fade/reverse/normalize. All renders are real DSP; results land in processed output for Play/Download.</p>
+<div class="row">
+<label class="ctl">Modal freq Hz<input id="modalFreq" type="number" min="40" max="2000" step="1" value="220"></label>
+<button id="modalPlay" class="primary" type="button">Play modal instrument</button>
+<span class="small" id="modalState" aria-live="polite"></span></div>
+<div class="row" style="margin-top:10px">
+<label class="ctl">FX cutoff Hz<input id="fxCutoff" type="number" min="200" max="18000" step="100" value="8000"></label>
+<label class="ctl">Drive<input id="fxDrive" type="number" min="0" max="10" step="0.5" value="2"></label>
+<label class="ctl">Delay ms<input id="fxDelay" type="number" min="0" max="600" step="10" value="180"></label>
+<label class="ctl">Delay mix %<input id="fxMix" type="number" min="0" max="80" step="5" value="25"></label>
+<button id="fxApply" class="primary" type="button">Apply track FX</button>
+<span class="small" id="fxState" aria-live="polite"></span></div>
+<div class="row" style="margin-top:10px">
+<label class="ctl">Trim start %<input id="editStart" type="number" min="0" max="90" step="1" value="0"></label>
+<label class="ctl">Trim end %<input id="editEnd" type="number" min="10" max="100" step="1" value="100"></label>
+<label class="ctl">Fade %<input id="editFade" type="number" min="0" max="40" step="1" value="5"></label>
+<label class="ctl">Reverse<input id="editReverse" type="checkbox"></label>
+<label class="ctl">Normalize<input id="editNormalize" type="checkbox" checked></label>
+<button id="editApply" class="primary" type="button">Apply waveform edit</button>
+<span class="small" id="editState" aria-live="polite"></span></div>
 </section>
 
 <section class="card" aria-label="Chain">
@@ -260,6 +331,12 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-codec.js"></script>
 <script src="flowdaw-listen.js"></script>
 <script src="flowdaw-osc.js"></script>
+<script src="flowdaw-spectral-limiter.js"></script>
+<script src="flowdaw-reverb3.js"></script>
+<script src="flowdaw-grab-eq.js"></script>
+<script src="flowdaw-layers.js"></script>
+<script src="flowdaw-repair.js"></script>
+<script src="flowdaw-studio.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -1004,6 +1081,140 @@ renderMixer();renderPiano();renderSequencer();
    $("oscState").textContent="Playing "+$("oscWave").value+" "+freq+" Hz, 1 s, gain 0.4, 10 ms fades";
    log("Oscillator preview: "+$("oscWave").value+" "+freq+"Hz","ok");
  }));
+ /* Pass 2: spectral limiter, reverb3, grab EQ, layers, repair, studio */
+ function setOut(chans,sr,label){outChannels=chans.map(c=>Float32Array.from(c));outSr=sr;exportOverrideArmed=false;
+   const st=stats(outChannels);showMeter("mOut","bOut",st.peak);
+   $("mRms").textContent=fmtDb(dbAmp(st.rms));$("mClip").textContent="0";
+   $("playOut").disabled=false;$("download").disabled=false;
+   log(label+" -> processed output, Play/Download enabled, peak "+fmtDb(dbAmp(st.peak)),"ok");return st;}
+ function baseChans(){const wet=wetChans(),src=srcChans();
+   return wet||(src?{chans:src.chans,sr:src.sr,label:"original"}:null);}
+ if($("specApply"))$("specApply").addEventListener("click",safe("spec",()=>{
+   if(typeof FlowDAWSpectralLimiter==="undefined")throw new Error("spectral limiter module missing");
+   const base=baseChans();if(!base){$("specState").textContent="Load audio first";return;}
+   const r=FlowDAWSpectralLimiter.process(base.chans.map(c=>Float64Array.from(c)),base.sr,
+     {mode:$("specMode").value,thresholdDb:Number($("specThr").value),driveDb:Number($("specDrive").value),ceilingDb:-1,masking:true});
+   if(!r.applied){$("specState").textContent="Limiter fail-closed, output unchanged";log("Spectral limiter fail-closed","warn");return;}
+   setOut(r.channels,base.sr,"Spectral limiter "+r.mode);
+   const gr=r.grMaxDb,wrap=$("specGr");wrap.innerHTML="";
+   gr.forEach((g,i)=>{const d=document.createElement("div");
+     d.style.cssText="flex:1;background:#e8a33d;min-height:2px;height:"+Math.max(2,Math.min(64,g*6))+"px";
+     d.title="Band "+(i+1)+" "+Math.round(r.bandCentersHz[i])+" Hz GR max "+g.toFixed(2)+" dB mean "+r.grMeanDb[i].toFixed(2);
+     wrap.appendChild(d);});
+   const top=gr.map((g,i)=>[g,i]).sort((a,b)=>b[0]-a[0]).slice(0,4);
+   $("specGrText").textContent="GR max per band: "+top.map(([g,i])=>Math.round(r.bandCentersHz[i])+"Hz "+g.toFixed(1)+"dB").join(" · ")+
+     " · makeup "+r.makeupDb.toFixed(2)+" dB · peak "+r.peakInDb.toFixed(1)+" -> "+r.peakOutDb.toFixed(1)+" dB · latency "+r.latencySamples+" samples";
+   $("specState").textContent="Applied "+r.mode+" on "+base.label;
+   log("Spectral limiter "+r.mode+" maxGR "+Math.max(...gr).toFixed(2)+"dB makeup "+r.makeupDb.toFixed(2)+"dB","ok");
+ }));
+ if($("rvApply"))$("rvApply").addEventListener("click",safe("rv",()=>{
+   if(typeof FlowDAWReverb3==="undefined")throw new Error("reverb3 module missing");
+   const base=baseChans();if(!base){$("rvState").textContent="Load audio first";return;}
+   const L=base.chans[0],R=base.chans[1]||base.chans[0];
+   const r=FlowDAWReverb3.render(Float64Array.from(L),Float64Array.from(R),base.sr,
+     {earlyLevel:Number($("rvEarly").value)/100,lateLevel:Number($("rvLate").value)/100,
+      subLevel:Number($("rvSub").value)/100,lateDecaySec:Number($("rvDecay").value),dryLevel:1});
+   setOut([r.left,r.right],base.sr,"Tri-engine reverb");
+   $("rvState").textContent="Applied: early "+$("rvEarly").value+" late "+$("rvLate").value+
+     " sub "+$("rvSub").value+" decay "+$("rvDecay").value+"s peak "+r.peak.toFixed(3)+" latency "+r.latencySamples+" samples";
+   log("Tri-engine reverb applied peak "+r.peak.toFixed(3),"ok");
+ }));
+ let grabEq=null;
+ function ensureGrab(sr){if(!grabEq||grabEq.sampleRate!==sr)grabEq=FlowDAWGrabEq.createEq({sampleRate:sr});return grabEq;}
+ function drawGrab(){const cv=$("grabCanvas");if(!cv||!grabEq)return;const g=cv.getContext("2d");
+   g.fillStyle="#111";g.fillRect(0,0,cv.width,cv.height);g.strokeStyle="#e8a33d";g.beginPath();
+   for(let x=0;x<cv.width;x++){const f=FlowDAWGrabEq.xToFreq(x/cv.width);
+     const db=grabEq.responseDb(f),y=cv.height/2-db*2.2;
+     x===0?g.moveTo(x,y):g.lineTo(x,y);}g.stroke();
+   g.fillStyle="#888";g.fillText("20Hz",4,cv.height-4);g.fillText("20kHz",cv.width-36,cv.height-4);}
+ function grabList(){const bs=grabEq?grabEq.listBands():[];
+   $("grabState").textContent=bs.length?bs.map(b=>Math.round(b.freq)+"Hz "+b.gainDb.toFixed(1)+"dB Q"+b.q.toFixed(1)).join(" · "):"No bands yet — click spectrum";
+   drawGrab();}
+ if($("grabCanvas"))$("grabCanvas").addEventListener("click",safe("grab",ev=>{
+   if(typeof FlowDAWGrabEq==="undefined")throw new Error("grab EQ module missing");
+   const base=baseChans(),sr=base?base.sr:48000,eq=ensureGrab(sr);
+   const rect=ev.target.getBoundingClientRect();
+   const freq=FlowDAWGrabEq.xToFreq((ev.clientX-rect.left)/rect.width);
+   const band=eq.addBand({freq:freq,gainDb:Number($("grabGain").value),q:1.4});
+   if(!band){log("Grab EQ: band rejected (max/invalid)","warn");return;}
+   grabList();log("Grab EQ band "+Math.round(band.freq)+"Hz "+band.gainDb+"dB","ok");
+ }));
+ if($("grabClear"))$("grabClear").addEventListener("click",safe("grab",()=>{
+   if(grabEq)grabEq.listBands().slice().forEach(b=>grabEq.removeBand(b.id));grabList();log("Grab EQ cleared","ok");}));
+ document.querySelectorAll("[data-snap-store]").forEach(b=>b.addEventListener("click",safe("grab",()=>{
+   const base=baseChans();ensureGrab(base?base.sr:48000);
+   log("Grab EQ snapshot "+b.dataset.snapStore+(grabEq.storeSnapshot(b.dataset.snapStore)?" stored":" store failed"),"ok");})));
+ document.querySelectorAll("[data-snap-recall]").forEach(b=>b.addEventListener("click",safe("grab",()=>{
+   if(!grabEq||!grabEq.recallSnapshot(b.dataset.snapRecall)){log("Grab EQ snapshot "+b.dataset.snapRecall+" empty","warn");return;}
+   grabList();log("Grab EQ snapshot "+b.dataset.snapRecall+" recalled","ok");})));
+ if($("grabApply"))$("grabApply").addEventListener("click",safe("grab",()=>{
+   const base=baseChans();if(!base){$("grabState").textContent="Load audio first";return;}
+   const eq=ensureGrab(base.sr);
+   if(!eq.listBands().length){$("grabState").textContent="Click spectrum to grab a band first";return;}
+   setOut(base.chans.map(c=>eq.process(Float64Array.from(c))),base.sr,"Grab EQ");
+   log("Grab EQ applied "+eq.listBands().length+" bands","ok");
+ }));
+ let layerChans=null,layerSr=48000;
+ if($("layersRun"))$("layersRun").addEventListener("click",safe("layers",()=>{
+   if(typeof FlowDAWLayers==="undefined")throw new Error("layers module missing");
+   const base=baseChans();if(!base){$("layersState").textContent="Load audio first";return;}
+   const r=FlowDAWLayers.separate(Float64Array.from(base.chans[0]),{});
+   if(!r){$("layersState").textContent="Separation fail-closed";return;}
+   layerChans=r;layerSr=base.sr;
+   ["layerTonal","layerTransient","layerNoise"].forEach(id=>$(id).disabled=false);
+   const ef=r.stats.energyFrac;
+   $("layersState").textContent="Tonal "+(ef.tonal*100).toFixed(0)+"% · transient "+(ef.transient*100).toFixed(0)+
+     "% · noise "+(ef.noise*100).toFixed(0)+"% · mask sum err "+r.stats.maskSumErr.toExponential(1);
+   log("Layers separated tonal "+ef.tonal.toFixed(3)+" transient "+ef.transient.toFixed(3)+" noise "+ef.noise.toFixed(3),"ok");
+ }));
+ [["layerTonal","tonal"],["layerTransient","transient"],["layerNoise","noise"]].forEach(([id,key])=>{
+   if($(id))$(id).addEventListener("click",safe("layers",()=>{
+     if(!layerChans)return;playChans([layerChans[key],layerChans[key]],layerSr);
+     log("Playing layer "+key,"ok");}));});
+ if($("repairScan"))$("repairScan").addEventListener("click",safe("repair",()=>{
+   if(typeof FlowDAWRepair==="undefined")throw new Error("repair module missing");
+   const base=baseChans();if(!base){$("repairState").textContent="Load audio first";return;}
+   const a=FlowDAWRepair.analyze(Float64Array.from(base.chans[0]),base.sr);
+   $("repairState").textContent=a.issues.map(i=>i.type+" "+Math.round(i.confidence*100)+"%").join(" · ")+
+     " · score "+a.score.toFixed(2);
+   log("Repair scan score "+a.score.toFixed(2)+" "+a.issues.filter(i=>i.confidence>=0.35).map(i=>i.type).join(","),"ok");
+ }));
+ if($("repairApply"))$("repairApply").addEventListener("click",safe("repair",()=>{
+   const base=baseChans();if(!base){$("repairState").textContent="Load audio first";return;}
+   const inten=$("repairIntensity").value,results=[];
+   const chans=base.chans.map(c=>{const r=FlowDAWRepair.repair(Float64Array.from(c),base.sr,inten,{});
+     results.push(r);return r?r.samples:c;});
+   const r0=results[0];
+   if(r0&&r0.applied)setOut(chans,base.sr,"Repair "+inten);
+   $("repairState").textContent=r0?("Repair "+inten+": "+r0.reason):"Repair fail-closed";
+   log("Repair "+inten+": "+(r0?r0.reason:"fail-closed"),r0&&r0.applied?"ok":"warn");
+ }));
+ if($("modalPlay"))$("modalPlay").addEventListener("click",safe("modal",()=>{
+   if(typeof FlowDAWStudio==="undefined")throw new Error("studio module missing");
+   const r=FlowDAWStudio.renderModal(Number($("modalFreq").value),1.5,48000,{});
+   playChans([r.samples,r.samples],r.sampleRate);
+   $("modalState").textContent="Playing modal "+r.freq+" Hz peak "+r.peak.toFixed(2);
+   log("Modal instrument "+r.freq+"Hz","ok");
+ }));
+ if($("fxApply"))$("fxApply").addEventListener("click",safe("fx",()=>{
+   const base=baseChans();if(!base){$("fxState").textContent="Load audio first";return;}
+   const opts={cutoffHz:Number($("fxCutoff").value),drive:Number($("fxDrive").value),
+     delayMs:Number($("fxDelay").value),delayMix:Number($("fxMix").value)/100};
+   setOut(base.chans.map(c=>FlowDAWStudio.trackFx(Float64Array.from(c),base.sr,opts).samples),base.sr,"Track FX");
+   $("fxState").textContent="Applied cutoff "+opts.cutoffHz+" drive "+opts.drive+" delay "+opts.delayMs+"ms mix "+$("fxMix").value+"%";
+   log("Track FX applied","ok");
+ }));
+ if($("editApply"))$("editApply").addEventListener("click",safe("edit",()=>{
+   const base=baseChans();if(!base){$("editState").textContent="Load audio first";return;}
+   const opts={startFrac:Number($("editStart").value)/100,endFrac:Number($("editEnd").value)/100,
+     fadeFrac:Number($("editFade").value)/100,reverse:$("editReverse").checked,normalize:$("editNormalize").checked};
+   const rs=base.chans.map(c=>FlowDAWStudio.waveformEdit(Float64Array.from(c),opts));
+   setOut(rs.map(r=>r.samples),base.sr,"Waveform edit");
+   $("editState").textContent="Edited "+rs[0].samples.length+" samples, peak "+rs[0].peak.toFixed(3)+
+     ", normalize gain "+rs[0].normalizeGainDb.toFixed(2)+" dB";
+   log("Waveform edit "+rs[0].samples.length+" samples","ok");
+ }));
+
 })();
 
 log("FlowDAW DAW ready: transport, timeline, 4 tracks, mixer, piano roll, sequencer, project save/load/export. Generate the demo tone or upload a WAV.");

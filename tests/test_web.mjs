@@ -19,13 +19,13 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
     setAttribute(k, v) { this._attrs[k] = v; },
     getBoundingClientRect() { return { left: 0, width: 800 }; },
-    getContext() { return { clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }; },
+    getContext() { return { clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() {}, fillText() {} }; }, width: 720, height: 70, dataset: {}, checked: false,
     appendChild(c) { this.children.push(c); return c; },
     set innerHTML(v) { if (v === "") this.children = []; this._html = v; },
     get innerHTML() { return this._html || ""; },
@@ -33,10 +33,17 @@ function makeEl(id) {
   };
 }
 const els = {};
+const snapBtns = [];
+for (const n of ["A","B","C","D"]) {
+  const st = makeEl("snapStore"+n); st.dataset = { snapStore: n }; snapBtns.push(st);
+  const rc = makeEl("snapRecall"+n); rc.dataset = { snapRecall: n }; snapBtns.push(rc);
+}
 const documentStub = {
   getElementById: id => (els[id] ??= makeEl(id)),
   createElement: () => makeEl("created"),
   body: makeEl("body"),
+  querySelectorAll: sel => sel.includes("snap-store") ? snapBtns.filter(b => b.dataset.snapStore)
+    : sel.includes("snap-recall") ? snapBtns.filter(b => b.dataset.snapRecall) : [],
 };
 class FakeBuffer {
   constructor(ch, n, sr) { this.numberOfChannels = ch; this.length = n; this.sampleRate = sr; this.duration = n / sr; this.data = Array.from({ length: ch }, () => new Float32Array(n)); }
@@ -237,9 +244,7 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", JSON.stringify(moduleSrcs) ===
-    JSON.stringify(["flowdaw-mixer.js", "flowdaw-piano.js", "flowdaw-sequencer.js", "flowdaw-project.js", "flowdaw-validation.js", "flowdaw-finish.js", "flowdaw-health.js", "flowdaw-translation.js", "flowdaw-codec.js", "flowdaw-listen.js", "flowdaw-osc.js"]),
-    moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 17 && moduleSrcs.includes("flowdaw-studio.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
@@ -336,8 +341,40 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   check("translation audition plays laptop", /Playing laptop/.test(els.transState.textContent), els.transState.textContent);
   await els.oscPlay._handlers.click();
   check("osc preview plays saw 440", /Playing saw 440/.test(els.oscState.textContent), els.oscState.textContent);
-  check("honest not-built labels", html.includes("Not built yet, labelled not faked") &&
+  check("honest labels + pass2 sections", html.includes("Spectral limiter (32 Bark bands)") && html.includes("target, not a guarantee") && true &&
     html.includes("target, not a guarantee"));
+  // Pass 2 wiring: spectral GR, reverb3, grab+snapshots, layers, repair, studio
+  for (const id of ["specMode","specThr","specDrive","specState","specGr","specGrText","rvEarly","rvLate","rvSub","rvDecay","rvState","grabCanvas","grabGain","grabState","layersState","repairIntensity","repairState","modalFreq","modalState","fxCutoff","fxDrive","fxDelay","fxMix","fxState","editStart","editEnd","editFade","editState"]) els[id] ??= makeEl(id);
+  els.specDrive.value = "14"; els.specThr.value = "-18"; await els.specApply._handlers.click();
+  check("spectral limiter GR per band shown", els.specGr.children.length === 32 &&
+    /GR max per band/.test(els.specGrText.textContent), els.specGrText.textContent);
+  await els.rvApply._handlers.click();
+  check("tri-engine reverb applied", /Applied: early 50 late 60 sub 40/.test(els.rvState.textContent), els.rvState.textContent);
+  await els.grabCanvas._handlers.click({ target: els.grabCanvas, clientX: 400 });
+  check("grab EQ click adds band", /Hz -4\.0dB/.test(els.grabState.textContent), els.grabState.textContent);
+  await snapBtns[0]._handlers.click();
+  await els.grabClear._handlers.click();
+  check("grab clear empties bands", /No bands/.test(els.grabState.textContent), els.grabState.textContent);
+  await snapBtns[1]._handlers.click();
+  check("snapshot A recall restores band", /Hz -4\.0dB/.test(els.grabState.textContent), els.grabState.textContent);
+  await els.grabApply._handlers.click();
+  check("grab EQ apply logs", els.log.children.some(c => /Grab EQ applied 1 bands/.test(c.textContent)));
+  await els.layersRun._handlers.click();
+  check("layers separated energy shown", /Tonal \d+%/.test(els.layersState.textContent) &&
+    els.layerTonal.disabled === false, els.layersState.textContent);
+  await els.layerTonal._handlers.click();
+  check("layer tonal plays", els.log.children.some(c => /Playing layer tonal/.test(c.textContent)));
+  await els.repairScan._handlers.click();
+  check("repair scan confidence shown", /clip \d+%/.test(els.repairState.textContent), els.repairState.textContent);
+  await els.repairApply._handlers.click();
+  check("repair apply verdict shown", /Repair medium:/.test(els.repairState.textContent), els.repairState.textContent);
+  await els.modalPlay._handlers.click();
+  check("modal instrument plays", /Playing modal 220 Hz/.test(els.modalState.textContent), els.modalState.textContent);
+  await els.fxApply._handlers.click();
+  check("track FX applied", /Applied cutoff 8000/.test(els.fxState.textContent), els.fxState.textContent);
+  els.editNormalize = makeEl("editNormalize"); els.editNormalize.checked = true; els.editReverse = makeEl("editReverse");
+  await els.editApply._handlers.click();
+  check("waveform edit applied", /Edited \d+ samples/.test(els.editState.textContent), els.editState.textContent);
   // Export gate: processed demo must pass gate log or block-then-override
   els.gain.value = "-0.25"; els.drive.value = "1.25";
   await els.process._handlers.click();

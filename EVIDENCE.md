@@ -226,3 +226,40 @@ integration track, local 70,584 B vs live 56,019 B at build time).
 - UI wiring owed (contract in FLOWDAW-REPAIR.md); committed ≠ wired.
 - Synthetic-oracle calibration only; no neural model, detectors are
   classical statistics labelled as such. Audibility: Manager PC retest.
+
+## 2026-12-17 ~01:31–01:40 CET — Integration wiring pass 2 (web-6)
+
+Claim: spectral limiter GR-per-band, tri-engine reverb, grab EQ +
+snapshots A/B/C/D, layers, repair assistant wired into index UI
+SafeBoot real controls; instruments/track-FX/waveform-edit built as
+simple real studio module and wired (not labelled not-built anymore).
+
+### Anchors
+- Divergence check first: live == local 70,584 B sha256
+  `cf95a9b5…9fe5` IDENTICAL before edit.
+- New `flowdaw-studio.js` 4,504 B sha256 `7036fe08…684`;
+  `node tests/test_studio.mjs` exit 0, **10/10 PASS** (modal decay,
+  track-FX lowpass, trim/fade/normalize/reverse exact, fail-closed).
+- Neighbours: spectral 25/25, reverb3 16/16, grab+layers 32/32,
+  repair 32/32, all exit 0.
+- `index.html`+`docs/index.html` 87,258 B sha256 `c68501a3…e1`,
+  cmp IDENTICAL; 17 module script tags; docs copies of 6 modules.
+- `node tests/test_web.mjs` exit 0, **98 PASS, TOTAL FAILs=0**.
+  Measured in-suite: spectral GR max 952 Hz 8.0 dB / 4056 Hz 8.0 dB
+  (drive 14, thr -18), 32 GR bars rendered; reverb peak 0.295
+  latency 864; grab click 632 Hz -4.0 dB, snapshot A store/clear/
+  recall exact; layers tonal 54% transient 0% noise 46% mask err
+  2.2e-16; repair scan confidences shown, gate verdict shown;
+  modal 220 Hz peak 0.70; track FX applied; edit 96,000 samples
+  peak 0.990.
+- Browser DOM: chrome-headless-shell --dump-dom local identical
+  bytes, 119,216 B, web-6, SafeBoot Healthy 0 faults, sections
+  7-9 present. Live bytes proven separately by read-back.
+- Zero other-project references: `grep -ci` = 0 index/studio/tests.
+- Reproduce: `node tests/test_web.mjs && node tests/test_studio.mjs`
+
+### Honest reds
+- Repair on demo correctly applied nothing (no issue above
+  threshold) — gate working, not a fake repair.
+- Spectral GR demo-dependent; acceptance numbers live in module
+  evidence. Audible playback UNVERIFIED here; Manager PC retest.
