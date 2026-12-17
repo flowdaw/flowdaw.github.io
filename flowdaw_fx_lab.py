@@ -101,7 +101,10 @@ def _blamp_kernel_scalar(ph, dt):
 
 
 def polyblep_osc(freq, n, sr=SR, wave="saw", phase0=0.0):
-    """Saw = 2*phase-1 - polyblep(phase, dt). Square = sign(saw) per spec.
+    """Saw = 2*phase-1 - polyblep(phase, dt).
+    Square = (-1 for phase<0.5 else +1) - polyblep(phase, dt)
+    + polyblep(phase+0.5 mod 1, dt): both discontinuities corrected,
+    preserving the historical polarity. sign(saw) is not bandlimited.
     Triangle = naive 2*|2*phase-1|-1 - 4*BLAMP(phase) + 4*BLAMP(phase-0.5).
     Unknown wave values fall back to saw (documented)."""
     sr = float(sr) if sr else float(SR)
@@ -121,12 +124,14 @@ def polyblep_osc(freq, n, sr=SR, wave="saw", phase0=0.0):
         if is_tri:
             naive = 2.0 * abs(2.0 * phase - 1.0) - 1.0
             out[i] = naive - 4.0 * _blamp_kernel_scalar(phase, dt) + 4.0 * _blamp_kernel_scalar(phase - 0.5, dt)
+        elif is_sq:
+            naive = -1.0 if phase < 0.5 else 1.0
+            shifted = phase + 0.5
+            if shifted >= 1.0:
+                shifted -= 1.0
+            out[i] = naive - polyblep(phase, dt) + polyblep(shifted, dt)
         else:
-            saw = 2.0 * phase - 1.0 - polyblep(phase, dt)
-            if is_sq:
-                out[i] = 1.0 if saw >= 0.0 else -1.0
-            else:
-                out[i] = saw
+            out[i] = 2.0 * phase - 1.0 - polyblep(phase, dt)
     return np.array([sanitize(v) for v in out], dtype=float)
 
 
