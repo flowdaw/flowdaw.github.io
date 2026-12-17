@@ -23,5 +23,42 @@ const mid = H.healthScore({ lufs: -16, targetLufs: -14, truePeakDb: -0.5, crestD
 check("mid metrics WARN/FAIL + listen", mid.grade !== "PASS" && mid.listenRequired, mid.grade + " " + mid.score);
 check("weights sum to 1", Math.abs(H.COMPONENTS.reduce((s, c) => s + c.weight, 0) - 1) < 1e-9);
 check("deterministic", H.healthScore(good).score === H.healthScore(good).score);
+// Hostile hardening (2026-12-17): prototype/array metrics, getter traps,
+// physically impossible domains, mutable registry leak. Fail-closed UNKNOWN.
+const unk = (m, key) => { try { const r = H.healthScore(m);
+  return r.score === null && r.grade === "UNKNOWN" && r.listenRequired &&
+    (key === undefined || r.unknown.includes(key)); } catch (e) { return false; } };
+check("inherited metrics UNKNOWN (no prototype PASS)", unk(Object.create(good)));
+check("array-with-metrics UNKNOWN", unk(Object.assign([], good)));
+check("string/number/symbol metrics UNKNOWN", unk("abc") && unk(5) && unk(Symbol("x")) && unk(true));
+check("correlation 1e200 UNKNOWN", unk({ ...good, correlation: 1e200 }, "correlation"));
+check("correlation 2 / -2 UNKNOWN", unk({ ...good, correlation: 2 }, "correlation") &&
+  unk({ ...good, correlation: -2 }, "correlation"));
+check("correlation exactly +-1 valid", !unk({ ...good, correlation: 1 }) && !unk({ ...good, correlation: -1 }));
+check("crest negative UNKNOWN", unk({ ...good, crestDb: -5 }, "crest"));
+check("crest 1e200 UNKNOWN", unk({ ...good, crestDb: 1e200 }, "crest"));
+check("bark negative UNKNOWN (mean |dev| >= 0)", unk({ ...good, barkDeviationDb: -1 }, "bark"));
+check("lufs=target=1e200 UNKNOWN not PASS", unk({ ...good, lufs: 1e200, targetLufs: 1e200 }, "loudness"));
+check("truePeak -1e200 UNKNOWN", unk({ ...good, truePeakDb: -1e200 }, "truePeak"));
+check("dB boundary +-400 valid, 401 UNKNOWN", !unk({ ...good, lufs: -400, targetLufs: -400 }) &&
+  unk({ ...good, lufs: 401, targetLufs: 401 }, "loudness"));
+check("string/boxed/bigint metric UNKNOWN", unk({ ...good, lufs: "-14" }, "loudness") &&
+  unk({ ...good, lufs: new Number(-14) }, "loudness") && unk({ ...good, lufs: 14n }, "loudness"));
+check("throwing getter UNKNOWN no throw", unk(Object.defineProperty({ ...good }, "lufs",
+  { get() { throw new Error("boom"); } }), "loudness"));
+{ let reads = 0; const m = Object.defineProperty({ ...good }, "lufs",
+    { get() { reads++; return -14; } });
+  const r = H.healthScore(m);
+  check("getter read exactly once, score 100", reads === 1 && r.score === 100, "reads=" + reads); }
+{ const inp = { ...good }; const snap = JSON.stringify(inp); H.healthScore(inp);
+  check("input not mutated", JSON.stringify(inp) === snap); }
+{ const rev = Proxy.revocable({ ...good }, {}); rev.revoke();
+  check("revoked proxy metrics UNKNOWN no throw", unk(rev.proxy)); }
+check("COMPONENTS + entries + api frozen", Object.isFrozen(H) && Object.isFrozen(H.COMPONENTS) &&
+  H.COMPONENTS.every(c => Object.isFrozen(c)));
+try { H.COMPONENTS[0].weight = 99; } catch (e) { /* strict throw ok */ }
+try { H.COMPONENTS.push({ key: "x", weight: 1, ideal: "", score: () => 100 }); } catch (e) { /* ok */ }
+check("registry mutation no leak (score still 100)", H.healthScore(good).score === 100,
+  String(H.healthScore(good).score));
 console.log(`TOTAL ${total - failures}/${total} FAILs=${failures}`);
 process.exit(failures ? 1 : 0);
