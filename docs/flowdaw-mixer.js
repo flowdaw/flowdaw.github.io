@@ -339,7 +339,19 @@
   // or null (all silence). Missing channel input = silence.
   // Writes frames samples into outL/outR (overwrites). Returns frames
   // actually processed (clamped to buffers/inputs); 0 on hostile args.
+  // Seek without copies: processAt reads inputs starting at
+  // inputOffset (clamped >= 0, NaN -> 0) instead of forcing callers to
+  // slice-copy whole channels to the seek point. Bit-identical to
+  // process() on sliced inputs; inputs never mutated.
+  Mixer.prototype.processAt = function (inputs, outL, outR, frames, inputOffset) {
+    var off = Math.floor(finiteOr(inputOffset, 0));
+    if (!(off > 0)) off = 0;
+    return this._process(inputs, outL, outR, frames, off);
+  };
   Mixer.prototype.process = function (inputs, outL, outR, frames) {
+    return this._process(inputs, outL, outR, frames, 0);
+  };
+  Mixer.prototype._process = function (inputs, outL, outR, frames, inputOffset) {
     if (!outL || !outR || typeof outL.length !== "number" || typeof outR.length !== "number") return 0;
     var total = Math.floor(finiteOr(frames, 0));
     if (total <= 0) return 0;
@@ -352,7 +364,7 @@
       if (inputs instanceof Map) inp = inputs.get(this.channels[i].id) || null;
       else if (Array.isArray(inputs)) inp = inputs[i] || null;
       if (inp && inp.L && inp.R) {
-        total = Math.min(total, inp.L.length, inp.R.length);
+        total = Math.min(total, inp.L.length - inputOffset, inp.R.length - inputOffset);
         resolved[i] = inp;
       } else {
         resolved[i] = null;
@@ -374,7 +386,7 @@
       for (var c = 0; c < this.channels.length; c++) {
         var ch = this.channels[c];
         var inp2 = resolved[c];
-        ch.processBlock(inp2 ? inp2.L : null, inp2 ? inp2.R : null, offset,
+        ch.processBlock(inp2 ? inp2.L : null, inp2 ? inp2.R : null, inputOffset + offset,
           this._masterL, this._masterR, this._buses, block, ch.isAudible(solo));
       }
       // Bus returns into master sum (before master fader).
@@ -406,8 +418,30 @@
     return total;
   };
 
+  // Scrub/seek coalescer: a seek storm (range-input drag) applies at
+  // most once per animation frame, latest position wins. Pure logic,
+  // frame source injected (requestAnimationFrame in page, fake in tests).
+  function createSeekCoalescer(apply, requestFrame) {
+    var pending = null, queued = false;
+    function frame() {
+      queued = false;
+      if (pending === null) return;
+      var p = pending; pending = null; apply(p);
+    }
+    return {
+      seek: function (pos) {
+        pending = pos;
+        if (!queued) { queued = true; requestFrame(frame); }
+      },
+      flush: function () { frame(); },
+      cancel: function () { pending = null; },
+      pending: function () { return pending; }
+    };
+  }
+
   return {
     VERSION: VERSION,
+    createSeekCoalescer: createSeekCoalescer,
     LATENCY_SAMPLES: LATENCY_SAMPLES,
     DB_MIN: DB_MIN, DB_MAX: DB_MAX, FLOOR_DB: FLOOR_DB,
     MAX_CHANNELS: MAX_CHANNELS, MAX_BUSES: MAX_BUSES,

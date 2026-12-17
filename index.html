@@ -581,6 +581,14 @@ async function encodeWav16BlobAsync(channels,sr,onProg){
   return new Blob([buf],{type:"audio/wav"});}
 
 let actx=null,srcBuf=null,outChannels=null,outSr=48000,playing=null,cancelFlag=false;
+/* Heavy offline work (validate, Stage 6/7) routes through the worker
+   queue bridge installed by the integration wiring below; the bridge's
+   fallback map is the single labelled main-thread twin. Bridge absent
+   (wiring fault) -> named error, handlers fail closed with labels. */
+async function runHeavy(name,args,opts){
+  if(typeof window!=="undefined"&&window.__flowdawRunJob)
+    return window.__flowdawRunJob(name,args,null,opts);
+  const e=new Error("worker queue bridge unavailable for "+name);e.code="FLOWDAW_NO_BRIDGE";throw e;}
 function ctx(){if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();return actx;}
 function fmtDb(x){return (x<=-239?"-inf":x.toFixed(2))+" dBFS";}
 function stats(channels){let peak=0,sum=0,count=0;
@@ -599,7 +607,7 @@ function setSource(buf,name){srcBuf=buf;outChannels=null;
   log("Loaded "+name+" ("+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s)","ok");
   if(buf.duration<0.05)log("Warning: near-empty/truncated file ("+buf.length+" samples, "+buf.duration.toFixed(3)+" s) — check the source file","warn");
   if(buf.numberOfChannels>2)log("Warning: "+buf.numberOfChannels+" channels — stereo modules (Space, FINISH, reverb, width, mixdown) use channels 1-2 only; the signal chain and true-peak limiter process all channels","warn");
-  if(buf.duration>60)log("Long file ("+buf.duration.toFixed(0)+" s): Apply renders queue in a Web Worker when available (cancellable, section 12); validation/scans/Process Stage 6-7 may still freeze the tab and are not cancellable; Process per-sample chain and Download encode are chunked/cancellable","warn");
+  if(buf.duration>60)log("Long file ("+buf.duration.toFixed(0)+" s): Apply renders, validation and Process Stage 6-7 queue in a Web Worker when available (cancellable, section 12; main-thread fallback labelled if no worker); codec/repair/width scans may still pause the tab; Process per-sample chain and Download encode are chunked/cancellable","warn");
   dawAssignClip(buf,name);}
 
 $("file").addEventListener("change",async e=>{
@@ -661,15 +669,16 @@ $("process").addEventListener("click",async()=>{
       if(end===n)done=true;
     }
     if(done&&!cancelFlag){
-      /* Stages 6+7: offline whole-buffer renders (sync once started, not
-         cancellable mid-render). Log busy + yield first so it paints. */
-      log("Stage 6 Space + Stage 7 true-peak limiter: offline render starting (wet "+spaceWetPct+"%, decay "+spaceDecay+" s, predelay "+spacePredelay+" ms, ceiling "+tpCeiling.toFixed(2)+" dBTP) — long files take a while here","warn");
+      /* Stages 6+7: whole-buffer renders queued in the Web Worker
+         (labelled main-thread fallback only when no worker); Cancel
+         terminates the worker job. Log busy + yield first so it paints. */
+      log("Stage 6 Space + Stage 7 true-peak limiter: queued render starting (wet "+spaceWetPct+"%, decay "+spaceDecay+" s, predelay "+spacePredelay+" ms, ceiling "+tpCeiling.toFixed(2)+" dBTP) — worker when available, Cancel works","warn");
       await new Promise(r=>setTimeout(r,30));
       if(cancelFlag){log("Processing cancelled before Stage 6/7 render","warn");done=false;}
     }
     if(done){
       const overOne=engines.reduce((a,e)=>a+e.clipped,0);
-      let spaceNote="",tpNote="",maxGr=null;
+      let spaceNote="",tpNote="",maxGr=null,stageCancelled=false;
       /* Stage 6 Space */
       if(spaceWetPct<=0){spaceNote="Stage 6 Space bypassed (wet 0%)";}
       else if(typeof FlowDAWSpace==="undefined"||!FlowDAWSpace.processSpace){
@@ -679,38 +688,42 @@ $("process").addEventListener("click",async()=>{
         try{
           const opts={wet:spaceWetPct/100,decaySec:spaceDecay,predelayMs:spacePredelay,damping:0.35,size:1};
           if(nCh>=2){
-            const r=FlowDAWSpace.processSpace(chans[0],chans[1],sr,opts);
+            const r=await runHeavy("space",[chans[0],chans[1],sr,opts],{isCancelled:()=>cancelFlag});
             chans[0]=Float32Array.from(r.left);chans[1]=Float32Array.from(r.right);
             spaceNote="Stage 6 Space wet "+spaceWetPct+"% decay "+spaceDecay+" s predelay "+spacePredelay+" ms, wet peak "+fmtDb(dbAmp(r.wetPeak))+(nCh>2?" (channels 3+ dry, no space)":"");
           }else{
-            const r=FlowDAWSpace.processSpace(chans[0],chans[0],sr,opts);
+            const r=await runHeavy("space",[chans[0],chans[0],sr,opts],{isCancelled:()=>cancelFlag});
             chans[0]=Float32Array.from(r.left);
             spaceNote="Stage 6 Space wet "+spaceWetPct+"% decay "+spaceDecay+" s predelay "+spacePredelay+" ms, mono duplicated and left render taken (no stereo widening), wet peak "+fmtDb(dbAmp(r.wetPeak));
           }
-        }catch(err){spaceNote="Stage 6 Space failed ("+err.message+") — dry signal passed (labelled fallback)";
-          log("SafeBoot: "+spaceNote,"bad");}
+        }catch(err){if(err&&err.code==="FLOWDAW_CANCELLED"){stageCancelled=true;spaceNote="Stage 6 Space cancelled — result discarded";}
+          else{spaceNote="Stage 6 Space failed ("+err.message+") — dry signal passed (labelled fallback)";
+          log("SafeBoot: "+spaceNote,"bad");}}
       }
       log(spaceNote,spaceNote.includes("fallback")?"warn":"ok");
       /* Stage 7 true-peak limiter, all channels linked */
-      if(typeof FlowDAWTruePeak==="undefined"||!FlowDAWTruePeak.processTruePeakLimiter){
+      if(stageCancelled){tpNote="Stage 7 skipped — processing cancelled";}
+      else if(typeof FlowDAWTruePeak==="undefined"||!FlowDAWTruePeak.processTruePeakLimiter){
         let clippedNow=0;
         chans=chans.map(ch=>Float32Array.from(ch,v=>{if(Math.abs(v)>1)clippedNow++;return Math.max(-1,Math.min(1,v));}));
         tpNote="Stage 7 true-peak module missing — hard ceiling ±1.0 fallback applied (NOT true-peak), "+clippedNow+" samples clipped";
         log("SafeBoot: "+tpNote,"bad");}
       else{
         try{
-          const r=FlowDAWTruePeak.processTruePeakLimiter(chans,sr,{ceilingDb:tpCeiling});
+          const r=await runHeavy("truePeak",[chans,sr,{ceilingDb:tpCeiling}],{isCancelled:()=>cancelFlag});
           chans=r.channels.map(ch=>Float32Array.from(ch));
           maxGr=r.stats.maxGainReductionDb;
           tpNote="Stage 7 TP limiter ceiling "+tpCeiling.toFixed(2)+" dBTP: in "+r.stats.inputTruePeakDb.toFixed(2)+" -> out "+r.stats.outputTruePeakDb.toFixed(2)+" dBTP, max GR "+maxGr.toFixed(2)+" dB";
         }catch(err){
-          let clippedNow=0;
+          if(err&&err.code==="FLOWDAW_CANCELLED"){stageCancelled=true;tpNote="Stage 7 TP limiter cancelled — result discarded";}
+          else{let clippedNow=0;
           chans=chans.map(ch=>Float32Array.from(ch,v=>{if(Math.abs(v)>1)clippedNow++;return Math.max(-1,Math.min(1,v));}));
           tpNote="Stage 7 TP limiter failed ("+err.message+") — hard ceiling ±1.0 fallback applied (NOT true-peak), "+clippedNow+" samples clipped";
-          log("SafeBoot: "+tpNote,"bad");}
+          log("SafeBoot: "+tpNote,"bad");}}
       }
       log(tpNote,tpNote.includes("fallback")?"warn":"ok");
       prog.hidden=true;$("process").disabled=false;$("cancel").disabled=true;
+      if(stageCancelled||cancelFlag){log("Processing cancelled during Stage 6/7 — output unchanged, re-process","warn");return;}
       if(srcBuf!==buf){
         outChannels=null;$("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
         $("playOut").disabled=true;$("download").disabled=true;
@@ -760,17 +773,18 @@ $("download").addEventListener("click",async()=>{
      override. WARN exports but is logged as listen-required. Validation
      is an offline sync render — log busy + yield first on long files. */
   if(typeof FlowDAWValidation!=="undefined"&&!exportOverrideArmed){
-    if(chans[0].length/sr>60)log("Validating before export (offline, may take a while on this long file, not cancellable)","warn");
+    if(chans[0].length/sr>60)log("Validating before export (queued in worker when available, section 12 Cancel works)","warn");
     await new Promise(r=>setTimeout(r,30));
     if(outChannels!==chans){log("Output changed during export validation — download discarded as stale, re-process","warn");return;}
-    try{const r=FlowDAWValidation.validate(chans,sr,{targetLufs:-14,truePeakCeilingDb:-1});
+    try{const r=await runHeavy("validate",[chans,sr,{targetLufs:-14,truePeakCeilingDb:-1}]);
       if(r.status==="FAIL"){exportOverrideArmed=true;
         log("Export BLOCKED by validation FAIL (LUFS "+(r.metrics.lufs===null?"—":r.metrics.lufs.toFixed(2))+
           ", TP "+r.metrics.truePeakDb.toFixed(2)+" dBTP). Click Download again to override — override is logged.","bad");
         return;}
       if(r.status==="WARN")log("Export validation WARN — listen to this one before release","warn");
       else log("Export validation PASS","ok");
-    }catch(e){log("Export gate fault (named, export allowed): "+e.message,"warn");}
+    }catch(e){if(e&&e.code==="FLOWDAW_CANCELLED"){log("Export validation cancelled — no file written","warn");return;}
+      log("Export gate fault (named, export allowed): "+e.message,"warn");}
   } else if(exportOverrideArmed){log("Export validation FAIL overridden by user click","warn");exportOverrideArmed=false;}
   /* Chunked async encode: page stays responsive, Cancel works. */
   cancelFlag=false;
@@ -919,7 +933,7 @@ function dawRenderTracks(){const host=$("dawTracks");if(!host||!host.appendChild
   head.appendChild(btns);
   const vol=document.createElement("input");vol.type="range";vol.min="0";vol.max="1.25";vol.step="0.01";vol.value=String(t.gain);
   vol.setAttribute("aria-label",t.name+" volume");
-  vol.addEventListener("input",()=>{t.gain=Number(vol.value);t.faderDb=Math.max(-60,Math.min(12,FlowDAWMixer.gainToDb(t.gain)));dawApplyGains();renderMixer();});
+  vol.addEventListener("input",()=>{t.gain=Number(vol.value);t.faderDb=Math.max(-60,Math.min(12,FlowDAWMixer.gainToDb(t.gain)));if(typeof syncMixerChannel==="function")syncMixerChannel(idx);dawApplyGains();});
   head.appendChild(vol);
   const lane=document.createElement("div");lane.className="lane";
   lane.setAttribute("aria-label",t.name+" lane, click to seek");
@@ -978,12 +992,18 @@ function dawSchedule(){const c=ctx();dawStopSources();
 function dawPlay(){if(!dawHasClip()&&!(daw.loopLock&&typeof hasLoopContent==="function"&&hasLoopContent())){
   log("DAW: add audio to a track first (or enable loop-lock with piano/drum content)","warn");return;}
  if(daw.pos>=dawProjSec())daw.pos=0;ctx().resume();dawSchedule();log("DAW playing · "+daw.bpm+" BPM · "+daw.bars+" bars");}
-function dawPause(announce=true){if(daw.playing)daw.pos=Math.min(dawProjSec(),daw.startPos+Math.max(0,ctx().currentTime-daw.startedAt));
+function dawPause(announce=true){if(dawSeekCoalescer)dawSeekCoalescer.cancel();
+ if(daw.playing)daw.pos=Math.min(dawProjSec(),daw.startPos+Math.max(0,ctx().currentTime-daw.startedAt));
  daw.playing=false;cancelAnimationFrame(daw.raf);dawStopSources();
  const b=$("dawPlay");if(b){b.textContent="▶ Play";b.setAttribute("aria-pressed","false");b.setAttribute("aria-label","Play DAW timeline");}
  dawUpdatePlayhead();if(announce)dawState("Paused at "+dawFmtPos(daw.pos));}
+const dawSeekCoalescer=(typeof FlowDAWMixer!=="undefined"&&FlowDAWMixer.createSeekCoalescer&&typeof requestAnimationFrame==="function")
+ ?FlowDAWMixer.createSeekCoalescer(p=>{daw.pos=p;if(daw.playing)dawSchedule();},cb=>requestAnimationFrame(cb)):null;
 function dawSeek(sec){daw.pos=Math.max(0,Math.min(dawProjSec(),sec));
- if(daw.playing)dawSchedule();else{dawUpdatePlayhead();dawState("Playhead "+dawFmtPos(daw.pos));}}
+ if(daw.playing){/* scrub storm: reschedule at most once per frame, latest wins */
+   if(dawSeekCoalescer)dawSeekCoalescer.seek(daw.pos);else dawSchedule();
+   dawUpdatePlayhead();}
+ else{dawUpdatePlayhead();dawState("Playhead "+dawFmtPos(daw.pos));}}
 function dawSeekFromEvent(e,el){const r=el.getBoundingClientRect();
  const frac=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));dawSeek(frac*dawProjSec());}
 function dawAssignClip(buf,name){const t=daw.tracks.find(x=>x.arm)||daw.tracks[0];
@@ -1030,12 +1050,14 @@ function renderMixer(){const host=$("mixer");if(!host||!host.appendChild)return;
   const faderLab=document.createElement("label");faderLab.textContent="Fader (dB)";
   const fader=document.createElement("input");fader.type="range";fader.min="-60";fader.max="12";fader.step="0.5";
   fader.value=String(t.faderDb);fader.setAttribute("aria-label",t.name+" fader dB");
-  fader.addEventListener("input",()=>{t.faderDb=Number(fader.value);syncMixerChannel(i);dawApplyGains();renderMixer();});
+  fader.addEventListener("input",()=>{t.faderDb=Number(fader.value);syncMixerChannel(i);dawApplyGains();
+   readout.textContent=t.faderDb.toFixed(1)+" dB · pan "+(t.pan===0?"C":(t.pan<0?"L"+Math.round(-t.pan*100):"R"+Math.round(t.pan*100)));});
   faderLab.appendChild(fader);strip.appendChild(faderLab);
   const panLab=document.createElement("label");panLab.textContent="Pan";
   const pan=document.createElement("input");pan.type="range";pan.min="-1";pan.max="1";pan.step="0.05";
   pan.value=String(t.pan);pan.setAttribute("aria-label",t.name+" pan");
-  pan.addEventListener("input",()=>{t.pan=Number(pan.value);syncMixerChannel(i);dawApplyGains();renderMixer();});
+  pan.addEventListener("input",()=>{t.pan=Number(pan.value);syncMixerChannel(i);dawApplyGains();
+   readout.textContent=t.faderDb.toFixed(1)+" dB · pan "+(t.pan===0?"C":(t.pan<0?"L"+Math.round(-t.pan*100):"R"+Math.round(t.pan*100)));});
   panLab.appendChild(pan);strip.appendChild(panLab);
   const btns=document.createElement("div");btns.className="row";
   [["mute","M","Mute"],["solo","S","Solo"]].forEach(([key,label,word])=>{
@@ -1282,11 +1304,11 @@ renderMixer();renderPiano();renderSequencer();
    if(outChannels){chans=outChannels;sr=outSr;label="processed output";}
    else if(srcBuf){chans=[];for(let c=0;c<srcBuf.numberOfChannels;c++)chans.push(srcBuf.getChannelData(c));sr=srcBuf.sampleRate;label="original (not processed yet)";}
    else{res.textContent="Load audio first";log("Validation: no audio loaded","warn");return;}
-   const r=FlowDAWValidation.validate(chans,sr,{targetLufs:-14,truePeakCeilingDb:-1});
+   const r=await runHeavy("validate",[chans,sr,{targetLufs:-14,truePeakCeilingDb:-1}]);
    res.textContent=r.status+" — "+label+(r.listenRequired?" · listen to this one":" · no listen needed");
    res.className=r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad";
    let html=r.checks.map(c=>"<div>"+(c.status==="PASS"?"✓":c.status==="WARN"?"⚠":"✗")+" <b>"+c.id+"</b> "+c.status+" — "+c.detail+"</div>").join("");
-   try{const sim=FlowDAWValidation.systemSimReport(chans,sr);
+   try{const sim=await runHeavy("systemSim",[chans,sr]);
      html+="<div style=\"margin-top:8px\"><b>System simulation</b> (LUFS delta vs bypass): "+
        sim.map(s=>s.system+" "+(s.lufsDelta>=0?"+":"")+s.lufsDelta.toFixed(1)).join(" · ")+"</div>";}
    catch(e){html+="<div>System simulation failed: "+e.message+"</div>";}
@@ -1334,7 +1356,7 @@ renderMixer();renderPiano();renderSequencer();
     cannot interleave or swap source mid-job; Cancel stays live.
     Fallback map = the identical sync calls, labelled main-thread. */
  let applyRunner=null;const applyTokens=new Set();
- const APPLY_LOCK_IDS=["finishApply","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process"];
+ const APPLY_LOCK_IDS=["finishApply","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate"];
  let applyLockDepth=0,applyLockPrev=null;
  async function withApplyLock(fn){
    if(applyLockDepth===0){applyLockPrev={};
@@ -1344,26 +1366,42 @@ renderMixer();renderPiano();renderSequencer();
    finally{applyLockDepth--;
      if(applyLockDepth===0&&applyLockPrev){for(const id of APPLY_LOCK_IDS){const el=$(id);
        if(el&&id in applyLockPrev)el.disabled=applyLockPrev[id];}applyLockPrev=null;}}}
- async function runJob(name,args,fallback){
+ /* Single labelled main-thread fallback map (identical sync calls). */
+ const applyFallbacks={
+   finish:(...a)=>FlowDAWFinish.applyFinish(...a),spectral:(...a)=>FlowDAWSpectralLimiter.process(...a),
+   codecNotch:(...a)=>FlowDAWCodec.applyNotchFilterbank(...a),reverb:(...a)=>FlowDAWReverb3.render(...a),
+   grab:(...a)=>FlowDAWGrabEq.applyBands(...a),repair:(...a)=>FlowDAWRepair.repair(...a),
+   trackFx:(...a)=>FlowDAWStudio.trackFx(...a),waveformEdit:(...a)=>FlowDAWStudio.waveformEdit(...a),
+   density:(...a)=>FlowDAWDensity.process(...a),learnProfile:(...a)=>FlowDAWLearn.profile(...a),
+   learnEq:(...a)=>FlowDAWLearn.applyEq(...a),width:(...a)=>FlowDAWWidth.microDetune(...a),
+   widthShimmer:(...a)=>FlowDAWWidth.shimmer(...a),vocal:(...a)=>FlowDAWVocal.apply(...a),
+   subComp:(...a)=>FlowDAWSubComp.process(...a),airComp:(...a)=>FlowDAWSubComp.processAir(...a),
+   sidechain:(...a)=>FlowDAWSidechainEq.process(...a),autoOptimal:(...a)=>FlowDAWAutoOptimal.runAutoOptimal(...a),
+   layers:(...a)=>FlowDAWLayers.separate(...a),
+   space:(...a)=>FlowDAWSpace.processSpace(...a),
+   truePeak:(...a)=>FlowDAWTruePeak.processTruePeakLimiter(...a),
+   validate:(...a)=>FlowDAWValidation.validate(...a),
+   systemSim:(...a)=>FlowDAWValidation.systemSimReport(...a),
+   integratedLufs:(...a)=>FlowDAWValidation.integratedLufs(...a),
+   truePeakDb:(...a)=>FlowDAWValidation.truePeakDb(...a)};
+ async function runJob(name,args,fallback,opts){
    return withApplyLock(async()=>{
-   if(typeof FlowDAWWorker==="undefined"||typeof location==="undefined"||!/^https?:$/.test(location.protocol))return fallback(...args);
+   if(typeof FlowDAWWorker==="undefined"||typeof location==="undefined"||!/^https?:$/.test(location.protocol)){
+     if(fallback)return fallback(...args);
+     const fb=applyFallbacks[name];if(fb)return fb(...args);
+     throw new Error("no fallback for job "+name);}
    if(!applyRunner){const cfg=FlowDAWWorker.applyJobConfig(new URL(".",location.href).href);
-     applyRunner=FlowDAWWorker.createWorkerRunner({...cfg,fallback:{
-       finish:(...a)=>FlowDAWFinish.applyFinish(...a),spectral:(...a)=>FlowDAWSpectralLimiter.process(...a),
-       codecNotch:(...a)=>FlowDAWCodec.applyNotchFilterbank(...a),reverb:(...a)=>FlowDAWReverb3.render(...a),
-       grab:(...a)=>FlowDAWGrabEq.applyBands(...a),repair:(...a)=>FlowDAWRepair.repair(...a),
-       trackFx:(...a)=>FlowDAWStudio.trackFx(...a),waveformEdit:(...a)=>FlowDAWStudio.waveformEdit(...a),
-       density:(...a)=>FlowDAWDensity.process(...a),learnProfile:(...a)=>FlowDAWLearn.profile(...a),
-       learnEq:(...a)=>FlowDAWLearn.applyEq(...a),width:(...a)=>FlowDAWWidth.microDetune(...a),
-       widthShimmer:(...a)=>FlowDAWWidth.shimmer(...a),vocal:(...a)=>FlowDAWVocal.apply(...a),
-       subComp:(...a)=>FlowDAWSubComp.process(...a),airComp:(...a)=>FlowDAWSubComp.processAir(...a),
-       sidechain:(...a)=>FlowDAWSidechainEq.process(...a),autoOptimal:(...a)=>FlowDAWAutoOptimal.runAutoOptimal(...a),layers:(...a)=>FlowDAWLayers.separate(...a)}});}
+     applyRunner=FlowDAWWorker.createWorkerRunner({...cfg,fallback:applyFallbacks});}
    const token=FlowDAWWorker.createCancelToken();applyTokens.add(token);
+   let cancelPoll=null;
+   if(opts&&typeof opts.isCancelled==="function")
+     cancelPoll=setInterval(()=>{try{if(opts.isCancelled())token.cancel();}catch(e){}},100);
    const st=$("rtState");if(st)st.textContent="Queued Apply: "+name+" running (phase progress, no fake %)…";
    try{const r=await applyRunner.run(name,args,{token:token,onProgress:p=>{if(st)st.textContent="Queued Apply: "+name+" "+p.phase+" · mode "+applyRunner.mode();}});
      if(st)st.textContent="Queued Apply: "+name+" done · mode "+applyRunner.mode()+(applyRunner.workerUsed()?" (worker proven)":" (main-thread fallback)");
-     return r;}finally{applyTokens.delete(token);}
+     return r;}finally{if(cancelPoll)clearInterval(cancelPoll);applyTokens.delete(token);}
    });}
+ window.__flowdawRunJob=runJob; /* bridge for Process/Download/Validate handlers */
  if($("queueCancel"))$("queueCancel").addEventListener("click",()=>{if(applyTokens.size){applyTokens.forEach(t=>t.cancel());log("Queued Apply cancel requested","warn");}else log("Queued Apply: nothing running","warn");});
  function srcChans(){if(!srcBuf)return null;const c=[];
    for(let i=0;i<srcBuf.numberOfChannels;i++)c.push(srcBuf.getChannelData(i));
@@ -1384,7 +1422,7 @@ renderMixer();renderPiano();renderSequencer();
    const src=srcChans();if(!src){$("finishState").textContent="Load audio first";log("FINISH: no audio loaded","warn");return;}
    const L=src.chans[0],R=src.chans[1]||src.chans[0];
    let inLufs=null;
-   if(typeof FlowDAWValidation!=="undefined"){try{inLufs=FlowDAWValidation.integratedLufs(src.chans,src.sr);}catch(e){}}
+   if(typeof FlowDAWValidation!=="undefined"){try{inLufs=await runJob("integratedLufs",[src.chans,src.sr],null);}catch(e){if(e&&e.code==="FLOWDAW_CANCELLED")throw e;}}
    const fopts={amount:Number(amt.value),vibe:$("finishVibe").value,preserve:Number(pres.value)/100,inputLufs:inLufs};
    const r=await runJob("finish",[L,R,src.sr,fopts],(...a)=>FlowDAWFinish.applyFinish(...a));
    finishChans=[Float32Array.from(r.left),Float32Array.from(r.right)];finishSr=src.sr;
@@ -1393,7 +1431,7 @@ renderMixer();renderPiano();renderSequencer();
      "% · target "+(r.macro.targetLufs===null?"dry":r.macro.targetLufs+" LUFS (target, not guarantee)")+
      " · applied gain "+r.appliedGainDb.toFixed(2)+" dB · ceiling trim "+r.ceilingTrimDb.toFixed(2)+" dB";
    if(typeof FlowDAWValidation!=="undefined"&&typeof FlowDAWHealth!=="undefined"){
-     const v=FlowDAWValidation.validate(finishChans,finishSr,{targetLufs:r.macro.targetLufs||-14,truePeakCeilingDb:-1});
+     const v=await runJob("validate",[finishChans,finishSr,{targetLufs:r.macro.targetLufs||-14,truePeakCeilingDb:-1}],null);
      const bark=v.metrics.barkBandEnergiesDb||[];
      const sorted=[...bark].sort((a,b)=>a-b),med=sorted.length?sorted[Math.floor(sorted.length/2)]:0;
      const barkDev=bark.length?bark.reduce((a,b)=>a+Math.abs(b-med),0)/bark.length:null;
@@ -1573,7 +1611,7 @@ renderMixer();renderPiano();renderSequencer();
  if($("layersRun"))$("layersRun").addEventListener("click",safe("layers",async()=>{
    if(typeof FlowDAWLayers==="undefined")throw new Error("layers module missing");
    const base=baseChans();if(!base){$("layersState").textContent="Load audio first";return;}
-   const r=await runJob("layers",[Float64Array.from(base.chans[0]),{}],(...a)=>FlowDAWLayers.separate(...a));
+   const r=await runJob("layers",[base.chans[0],{}],(...a)=>FlowDAWLayers.separate(...a));
    if(!r){$("layersState").textContent="Separation fail-closed";return;}
    layerChans=r;layerSr=base.sr;
    ["layerTonal","layerTransient","layerNoise"].forEach(id=>$(id).disabled=false);
@@ -1692,12 +1730,12 @@ renderMixer();renderPiano();renderSequencer();
    log("Learn chain built refs "+learnRefs.length+" EQ applied","ok");
  }));
  let albumTracks=[];
- if($("albumAdd"))$("albumAdd").addEventListener("click",safe("album",()=>{
+ if($("albumAdd"))$("albumAdd").addEventListener("click",safe("album",async()=>{
    const base=baseChans();if(!base){$("albumState").textContent="Load audio first";return;}
    if(typeof FlowDAWValidation==="undefined")throw new Error("validation module missing");
-   const chans=base.chans.map(c=>Float64Array.from(c));
-   const lufs=FlowDAWValidation.integratedLufs(chans,base.sr);
-   const tp=FlowDAWValidation.truePeakDb(chans,base.sr);
+   const chans=base.chans;
+   const lufs=await runJob("integratedLufs",[chans,base.sr],null);
+   const tp=await runJob("truePeakDb",[chans,base.sr],null);
    if(lufs===null||!isFinite(lufs)){$("albumState").textContent="LUFS unmeasurable (silence) — not added";return;}
    albumTracks.push({name:"Track "+(albumTracks.length+1)+" ("+base.label+")",lufs:lufs,truePeakDb:tp,
      durationSec:chans[0].length/base.sr});
@@ -1768,7 +1806,7 @@ renderMixer();renderPiano();renderSequencer();
    if(typeof FlowDAWSubComp==="undefined")throw new Error("subcomp module missing");
    const base=baseChans();const st=$(kind+"State");
    if(!base){st.textContent="Load audio first";return;}
-   const chans=base.chans.map(c=>Float64Array.from(c));
+   const chans=base.chans; /* worker pack copies for transfer; sync fallback copies internally */
    const r=kind==="sub"
      ?await runJob("subComp",[chans,base.sr,{cutoffHz:Number($("subCut").value),amount:Number($("subAmt").value)/100,ceilingDb:-1}],(...a)=>FlowDAWSubComp.process(...a))
      :await runJob("airComp",[chans,base.sr,{cutoffHz:Number($("airCut").value),amount:Number($("airAmt").value)/100,ceilingDb:-1}],(...a)=>FlowDAWSubComp.processAir(...a));
