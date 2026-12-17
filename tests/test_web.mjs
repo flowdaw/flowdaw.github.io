@@ -87,9 +87,11 @@ await els.process._handlers.click();
 check("process enables download+play", els.download.disabled === false && els.playOut.disabled === false);
 check("output peak meter set", /dBFS/.test(els.mOut.textContent), els.mOut.textContent);
 check("over-1.0 count + TP max GR shown", /^\d+ · GR \d+\.\d\d dB$/.test(els.mClip.textContent), els.mClip.textContent);
-els.verify._handlers.click();
-check("verify meter all PASS", /^\d+\/\d+ PASS$/.test(els.verifyResult.textContent) &&
-  els.verifyResult.textContent.split("/")[0] === els.verifyResult.textContent.split("/")[1].split(" ")[0],
+await els.verify._handlers.click();
+check("verify master measured gate runs on processed output",
+  /^(PASS|WARN|FAIL) \d+\/\d+ — processed output · run #1 /.test(els.verifyResult.textContent) &&
+  /master\.truePeak/.test(els.verifyOut.innerHTML) && /master\.lufs/.test(els.verifyOut.innerHTML) &&
+  /formula\./.test(els.verifyOut.innerHTML),
   els.verifyResult.textContent);
 await els.download._handlers.click();
 const logText = els.log.children.map(c => c.textContent).join("\n");

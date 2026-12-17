@@ -434,7 +434,7 @@
     var crest = crestDb(chans);
     var corr = chans.length > 1 ? correlation(chans[0], chans[1]) : null;
     var dc = dcOffset(chans);
-    var bark = barkBandEnergiesDb(chans, sr);
+    var bark = profile.skipBark ? null : barkBandEnergiesDb(chans, sr);
 
     add("finite", nonFinite === 0 ? "PASS" : "FAIL", nonFinite,
         nonFinite + " non-finite/hostile samples of " + total);

@@ -175,8 +175,9 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 </section>
 
 <section class="card" aria-label="Verify">
-<div class="row"><button id="verify" class="primary" type="button">Run verify meter</button><b id="verifyResult">Not run yet</b></div>
-<p class="small">Checks the same formulas as the exe: DC blocker removes DC, RBJ biquad stable, ADAA1 finite and bounded, 997 Hz loudness vector −3.01 LKFS at 48 kHz (BS.1770 K-weighting, one channel), determinism (same input twice = identical output), silence in = silence out.</p>
+<div class="row"><button id="verify" class="primary" type="button">Run verify master</button><b id="verifyResult" aria-live="polite">Not run yet</b></div>
+<div id="verifyOut" class="small" style="margin-top:8px"></div>
+<p class="small">Verifies your actual master (processed output, or original labelled if not processed yet): measured gated LUFS vs −14 target, true peak 4x vs −1 dBTP ceiling, crest, stereo correlation, DC, clipping, finite samples — plus formula self-test (DC blocker, RBJ stability, ADAA1 bounded, 997 Hz loudness vector −3.01 LKFS, determinism, silence in = silence out). No audio loaded = FAIL, never a fake PASS. WARN/FAIL means listen before export.</p>
 </section>
 
 <section class="card" aria-label="Validation harness">
@@ -425,6 +426,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-sequencer.js"></script>
 <script src="flowdaw-project.js"></script>
 <script src="flowdaw-validation.js"></script>
+<script src="flowdaw-verify-master.js"></script>
 <script src="flowdaw-finish.js"></script>
 <script src="flowdaw-health.js"></script>
 <script src="flowdaw-translation.js"></script>
@@ -772,20 +774,28 @@ $("download").addEventListener("click",async()=>{
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
   log("Downloaded flowdaw-processed.wav ("+blob.size+" bytes, 16-bit TPDF)","ok");});
 
-$("verify").addEventListener("click",()=>{
+let verifyRunCount=0;
+$("verify").addEventListener("click",async()=>{
+  const btn=$("verify");if(btn.disabled)return;
+  btn.disabled=true;btn.textContent="Verifying master…";
+  $("verifyResult").textContent="Running…";
+  const yieldUi=()=>new Promise(r=>setTimeout(r,0));await yieldUi();
   const checks=[];const sr=48000;
   /* DC removal */
   {const dc=new DCBlocker(20,sr);let y=0;for(let i=0;i<sr;i++)y=dc.process(0.5);
    checks.push(["DC blocker settles < 0.001",Math.abs(y)<0.001,Math.abs(y).toExponential(2)]);}
+  await yieldUi();
   /* RBJ stability + finite */
   {const f=new RBJ("lowpass",8000,0.7071,sr);let ok=f.stable;
    for(let i=0;i<sr;i++){const y=f.process(Math.sin(2*Math.PI*997*i/sr));if(!Number.isFinite(y))ok=false;}
    checks.push(["RBJ stable, finite output",ok,""]);}
+  await yieldUi();
   /* ADAA bounded */
   {const s=new ADAA(4);let ok=true;
    for(let i=0;i<sr;i++){const y=s.process(Math.sin(2*Math.PI*11000*i/sr));
      if(!Number.isFinite(y)||Math.abs(y)>1)ok=false;}
    checks.push(["ADAA1 bounded |y|<=1 at 11 kHz drive 4",ok,""]);}
+  await yieldUi();
   /* Loudness vector: 0 dBFS peak 997 Hz sine, one channel -> -3.01 LKFS.
      LKFS = -0.691 + 10log10(mean square of K-weighted). */
   {const loud=new Loudness();let sum=0,count=0;
@@ -793,6 +803,7 @@ $("verify").addEventListener("click",()=>{
      if(i>=sr){sum+=y*y;count++;}}
    const lkfs=-0.691+10*Math.log10(sum/count);
    checks.push(["997 Hz loudness -3.01 LKFS ±0.05",Math.abs(lkfs+3.01)<0.05,lkfs.toFixed(3)+" LKFS"]);}
+  await yieldUi();
   /* Silence + determinism through full chain */
   {const run=()=>{const e=new Channel(sr,0.971627,1.25);const out=new Float32Array(4800);
      for(let i=0;i<4800;i++)out[i]=e.process(0.5*Math.sin(2*Math.PI*997*i/sr));return out;};
@@ -802,12 +813,33 @@ $("verify").addEventListener("click",()=>{
    const e=new Channel(sr,0.971627,1.25);let silent=true;
    for(let i=0;i<4800;i++)if(e.process(0)!==0)silent=false;
    checks.push(["Silence in = silence out",silent,""]);}
-  let pass=0;
-  for(const[name,ok,detail]of checks){if(ok)pass++;
-    log((ok?"PASS ":"FAIL ")+name+(detail?" ("+detail+")":""),ok?"ok":"bad");}
-  const el=$("verifyResult");
-  el.textContent=pass+"/"+checks.length+" PASS";
-  el.className=pass===checks.length?"ok":"bad";});
+  /* Measured master gate: actual processed output (or original,
+     labelled) — old button only self-tested formulas and never
+     measured the master (Manager report 2026-12-17). */
+  let chans=null,msr=48000,label="no audio";
+  if(outChannels){chans=outChannels;msr=outSr;label="processed output";}
+  else if(srcBuf){chans=[];for(let c=0;c<srcBuf.numberOfChannels;c++)chans.push(srcBuf.getChannelData(c));msr=srcBuf.sampleRate;label="original (not processed yet)";}
+  const formulaChecks=checks.map(([name,ok,detail])=>({name,ok,detail}));
+  let r;
+  if(typeof FlowDAWVerifyMaster!=="undefined"){
+    r=FlowDAWVerifyMaster.verifyMaster({channels:chans,sr:msr,label,formulaChecks,
+      validation:(typeof FlowDAWValidation!=="undefined"?FlowDAWValidation:null),
+      targetLufs:-14,truePeakCeilingDb:-1});
+  }else{
+    r={status:"FAIL",pass:0,total:checks.length+1,label,listenRequired:true,metrics:null,
+       checks:formulaChecks.map(c=>({id:"formula",status:c.ok?"PASS":"FAIL",detail:c.name}))
+         .concat([{id:"master.input",status:"FAIL",detail:"verify-master module missing — master not verified"}])};
+  }
+  for(const c of r.checks)log(c.status+" "+c.detail,c.status==="PASS"?"ok":c.status==="WARN"?"warn":"bad");
+  const el=$("verifyResult"),out=$("verifyOut");
+  verifyRunCount++;
+  const when=new Date().toISOString().slice(11,19);
+  el.textContent=r.status+" "+r.pass+"/"+r.total+" — "+label+" · run #"+verifyRunCount+" "+when+
+    (r.listenRequired?" · listen before export":"");
+  el.className=r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad";
+  if(out)out.innerHTML=r.checks.map(c=>"<div>"+(c.status==="PASS"?"✓":c.status==="WARN"?"⚠":"✗")+
+    " <b>"+c.id+"</b> "+c.status+" — "+c.detail+"</div>").join("");
+  btn.disabled=false;btn.textContent="Run verify master";});
 
 
 /* ===== FlowDAW S1 transport + S2 timeline + S3 tracks ===== */
