@@ -761,6 +761,8 @@
         vocal: "FlowDAWVocal.apply",                  // (chans,sr,style,opts)
         width: "FlowDAWWidth.microDetune",            // (mid,sr,opts)
         codecNotch: "FlowDAWCodec.applyNotchFilterbank", // (chans,sr,harmonics,opts)
+        codecScan: "FlowDAWCodec.detectCodecArtifacts", // (chans,sr)
+        repairAnalyze: "FlowDAWRepair.analyze",       // (ch,sr)
         space: "FlowDAWSpace.processSpace",           // (L,R,sr,opts)
         truePeak: "FlowDAWTruePeak.processTruePeakLimiter", // (chans,sr,opts)
         validate: "FlowDAWValidation.validate",       // (chans,sr,opts)

@@ -369,7 +369,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 
 <section class="card" aria-label="Realtime preview and worker queue">
 <h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
-<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Scans, validation harness and Process Stage 6/7 are not in the queue yet and can still pause on long files.</p>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness and Process Stage 6/7 also queue in the worker; verify-master gate and translation/osc previews remain main-thread.</p>
 <div class="row">
 <label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
 <label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
@@ -597,7 +597,7 @@ function stats(channels){let peak=0,sum=0,count=0;
 function showMeter(id,bar,peak){$(id).textContent=fmtDb(dbAmp(peak));
   if(bar)$(bar).style.width=Math.min(100,Math.max(0,(dbAmp(peak)+60)/60*100))+"%";}
 
-function setSource(buf,name){srcBuf=buf;outChannels=null;
+function setSource(buf,name){srcBuf=buf;outChannels=null;codecDet=null;if($("codecNotch"))$("codecNotch").disabled=true;if($("codecResult"))$("codecResult").textContent="Not scanned yet";if($("codecOut"))$("codecOut").textContent="";if($("repairState"))$("repairState").textContent="Not scanned yet";
   $("srcInfo").textContent=name+": "+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s";
   const chans=[];for(let c=0;c<buf.numberOfChannels;c++)chans.push(buf.getChannelData(c));
   showMeter("mIn","bIn",stats(chans).peak);
@@ -607,7 +607,7 @@ function setSource(buf,name){srcBuf=buf;outChannels=null;
   log("Loaded "+name+" ("+buf.numberOfChannels+" ch, "+buf.sampleRate+" Hz, "+buf.duration.toFixed(2)+" s)","ok");
   if(buf.duration<0.05)log("Warning: near-empty/truncated file ("+buf.length+" samples, "+buf.duration.toFixed(3)+" s) — check the source file","warn");
   if(buf.numberOfChannels>2)log("Warning: "+buf.numberOfChannels+" channels — stereo modules (Space, FINISH, reverb, width, mixdown) use channels 1-2 only; the signal chain and true-peak limiter process all channels","warn");
-  if(buf.duration>60)log("Long file ("+buf.duration.toFixed(0)+" s): Apply renders, validation and Process Stage 6-7 queue in a Web Worker when available (cancellable, section 12; main-thread fallback labelled if no worker); codec/repair/width scans may still pause the tab; Process per-sample chain and Download encode are chunked/cancellable","warn");
+  if(buf.duration>60)log("Long file ("+buf.duration.toFixed(0)+" s): Apply renders, validation and Process Stage 6-7 queue in a Web Worker when available (cancellable, section 12; main-thread fallback labelled if no worker); codec/repair scans queue in the worker too; Process per-sample chain and Download encode are chunked/cancellable","warn");
   dawAssignClip(buf,name);}
 
 $("file").addEventListener("change",async e=>{
@@ -1339,7 +1339,7 @@ renderMixer();renderPiano();renderSequencer();
    const btn=ev&&ev.currentTarget&&ev.currentTarget.tagName==="BUTTON"?ev.currentTarget:null;
    const origText=btn?btn.textContent:"";
    if(btn){btn.disabled=true;btn.textContent="Working…";}
-   if(srcBuf&&srcBuf.duration>60)log(name+": long file ("+srcBuf.duration.toFixed(0)+" s) — Apply renders queue in worker when available (Cancel in section 12); scans/validation may pause the tab","warn");
+   if(srcBuf&&srcBuf.duration>60)log(name+": long file ("+srcBuf.duration.toFixed(0)+" s) — Apply renders queue in worker when available (Cancel in section 12); scans/validation queue in worker when available","warn");
    await new Promise(r=>setTimeout(r,30));
    try{
      const run=async()=>{try{return await fn(ev);}catch(e){if(e&&e.code==="FLOWDAW_CANCELLED"){log(name+": queued Apply cancelled — output unchanged","warn");return;}throw e;}};
@@ -1356,7 +1356,7 @@ renderMixer();renderPiano();renderSequencer();
     cannot interleave or swap source mid-job; Cancel stays live.
     Fallback map = the identical sync calls, labelled main-thread. */
  let applyRunner=null;const applyTokens=new Set();
- const APPLY_LOCK_IDS=["finishApply","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate"];
+ const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate"];
  let applyLockDepth=0,applyLockPrev=null;
  async function withApplyLock(fn){
    if(applyLockDepth===0){applyLockPrev={};
@@ -1383,7 +1383,9 @@ renderMixer();renderPiano();renderSequencer();
    validate:(...a)=>FlowDAWValidation.validate(...a),
    systemSim:(...a)=>FlowDAWValidation.systemSimReport(...a),
    integratedLufs:(...a)=>FlowDAWValidation.integratedLufs(...a),
-   truePeakDb:(...a)=>FlowDAWValidation.truePeakDb(...a)};
+   truePeakDb:(...a)=>FlowDAWValidation.truePeakDb(...a),
+   codecScan:(...a)=>FlowDAWCodec.detectCodecArtifacts(...a),
+   repairAnalyze:(...a)=>FlowDAWRepair.analyze(...a)};
  async function runJob(name,args,fallback,opts){
    return withApplyLock(async()=>{
    if(typeof FlowDAWWorker==="undefined"||typeof location==="undefined"||!/^https?:$/.test(location.protocol)){
@@ -1470,10 +1472,10 @@ renderMixer();renderPiano();renderSequencer();
  }));
 
  /* Codec scan + notch */
- if($("codecScan"))$("codecScan").addEventListener("click",safe("codec",()=>{
+ if($("codecScan"))$("codecScan").addEventListener("click",safe("codec",async()=>{
    if(typeof FlowDAWCodec==="undefined")throw new Error("codec module missing");
    const src=srcChans();if(!src){$("codecResult").textContent="Load audio first";log("Codec scan: no audio","warn");return;}
-   codecDet=FlowDAWCodec.detectCodecArtifacts(src.chans,src.sr);
+   codecDet=null;$("codecNotch").disabled=true;$("codecResult").textContent="Scanning…";codecDet=await runJob("codecScan",[src.chans,src.sr],(...a)=>applyFallbacks.codecScan(...a));
    if(codecDet.detected){
      $("codecResult").textContent="DETECTED f0 "+codecDet.fundamentalHz.toFixed(1)+" Hz · stride product "+codecDet.strideProduct;
      $("codecOut").textContent="Harmonics: "+codecDet.harmonics.map(h=>h.freqHz.toFixed(0)+" Hz (+"+h.excessDb.toFixed(1)+" dB)").join(" · ");
@@ -1624,10 +1626,10 @@ renderMixer();renderPiano();renderSequencer();
    if($(id))$(id).addEventListener("click",safe("layers",()=>{
      if(!layerChans)return;playChans([layerChans[key],layerChans[key]],layerSr);
      log("Playing layer "+key,"ok");}));});
- if($("repairScan"))$("repairScan").addEventListener("click",safe("repair",()=>{
+ if($("repairScan"))$("repairScan").addEventListener("click",safe("repair",async()=>{
    if(typeof FlowDAWRepair==="undefined")throw new Error("repair module missing");
    const base=baseChans();if(!base){$("repairState").textContent="Load audio first";return;}
-   const a=FlowDAWRepair.analyze(Float64Array.from(base.chans[0]),base.sr);
+   const a=await runJob("repairAnalyze",[Float64Array.from(base.chans[0]),base.sr],(...a)=>applyFallbacks.repairAnalyze(...a));
    $("repairState").textContent=a.issues.map(i=>i.type+" "+Math.round(i.confidence*100)+"%").join(" · ")+
      " · score "+a.score.toFixed(2);
    log("Repair scan score "+a.score.toFixed(2)+" "+a.issues.filter(i=>i.confidence>=0.35).map(i=>i.type).join(","),"ok");
