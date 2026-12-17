@@ -14,8 +14,9 @@
   function fin(x, d) { return (typeof x === "number" && isFinite(x)) ? x : d; }
   function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
   function rbj(type, sr, f, q, gainDb) {
+    sr = clamp(fin(sr, 48000), 8000, 192000);
     f = clamp(fin(f, 1000), 10, sr * 0.49); q = clamp(fin(q, 0.7071), 0.1, 18);
-    var A = Math.pow(10, fin(gainDb, 0) / 40), w = 2 * Math.PI * f / sr;
+    var A = Math.pow(10, clamp(fin(gainDb, 0), -48, 48) / 40), w = 2 * Math.PI * f / sr;
     var cw = Math.cos(w), sw = Math.sin(w), al = sw / (2 * q), b0, b1, b2, a0, a1, a2, s;
     if (type === "highpass") { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; }
     else if (type === "lowpass") { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; }
@@ -28,7 +29,7 @@
       b0 = A * ((A + 1) - (A - 1) * cw + s); b1 = 2 * A * ((A - 1) - (A + 1) * cw);
       b2 = A * ((A + 1) - (A - 1) * cw - s); a0 = (A + 1) + (A - 1) * cw + s;
       a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - s; }
-    else throw new RangeError("unknown biquad type " + type);
+    else throw new RangeError("unknown biquad type " + String(type));
     return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
   }
   // Chain definitions: [type, freq, Q, gainDb]. House approximations.
@@ -51,8 +52,18 @@
       ["highpass", 500, 0.9, 0], ["peaking", 2000, 1.0, 4],
       ["lowpass", 9000, 0.7071, 0] ] }
   };
+  Object.keys(SYSTEMS).forEach(function (k) {
+    SYSTEMS[k].chain.forEach(function (stage) { Object.freeze(stage); });
+    Object.freeze(SYSTEMS[k].chain); Object.freeze(SYSTEMS[k]);
+  });
+  Object.freeze(SYSTEMS);
+  function defOf(system) {
+    if (!Object.prototype.hasOwnProperty.call(SYSTEMS, system))
+      throw new RangeError("unknown system " + String(system));
+    return SYSTEMS[system];
+  }
   function coeffs(system, sr) {
-    var def = SYSTEMS[system]; if (!def) throw new RangeError("unknown system " + system);
+    var def = defOf(system);
     return def.chain.map(function (s) { return rbj(s[0], sr, s[1], s[2], s[3]); });
   }
   function run(c, x) {
@@ -65,7 +76,8 @@
     return y;
   }
   function sanitize(ch) {
-    var out = new Float64Array(ch ? ch.length : 0);
+    if (!Array.isArray(ch) && !ArrayBuffer.isView(ch)) return new Float64Array(0);
+    var out = new Float64Array(ch.length || 0);
     for (var i = 0; i < out.length; i++) {
       var v = ch[i];
       out[i] = (typeof v === "number" && isFinite(v)) ? clamp(v, -16, 16) : 0;
@@ -73,7 +85,7 @@
     return out;
   }
   function process(system, Lin, Rin, sr) {
-    var def = SYSTEMS[system]; if (!def) throw new RangeError("unknown system " + system);
+    var def = defOf(system);
     sr = clamp(fin(sr, 48000), 8000, 192000);
     var L = sanitize(Lin), R = sanitize(Rin), n = Math.min(L.length, R.length);
     L = L.slice(0, n); R = R.slice(0, n);
@@ -90,7 +102,7 @@
   }
   // Magnitude response of the chain at freq, dB (mono/gain included).
   function responseDbAt(system, sr, freq) {
-    var def = SYSTEMS[system]; if (!def) throw new RangeError("unknown system " + system);
+    var def = defOf(system);
     sr = clamp(fin(sr, 48000), 8000, 192000);
     freq = clamp(fin(freq, 1000), 10, sr * 0.49);
     var w = 2 * Math.PI * freq / sr, db = def.gainDb;

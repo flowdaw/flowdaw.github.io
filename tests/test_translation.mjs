@@ -31,5 +31,36 @@ const hostile = T.process("car", new Float64Array([NaN, Infinity, 1e9]), new Flo
 check("hostile finite out", hostile.left.every(Number.isFinite));
 const a = T.process("airpods", L, R, SR), b = T.process("airpods", L, R, SR);
 check("deterministic", a.left.every((v, i) => v === b.left[i]));
+// Hostile hardening (2026-12-17): prototype keys, mutable registry, rbj extremes
+for (const s of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+  let e1 = null, e2 = null;
+  try { T.process(s, L, R, SR); } catch (e) { e1 = e; }
+  try { T.responseDbAt(s, SR, 1000); } catch (e) { e2 = e; }
+  check("prototype key " + s + " RangeError", e1 instanceof RangeError && e2 instanceof RangeError,
+    (e1 && e1.constructor.name) + "/" + (e2 && e2.constructor.name));
+}
+for (const [name, args] of [["sr NaN", ["peaking", NaN, 1000, 1, 6]],
+    ["sr 0", ["peaking", 0, 1000, 1, 6]], ["sr -1", ["highpass", -1, 1000, 1, 0]],
+    ["gain 1e308", ["peaking", SR, 1000, 1, 1e308]],
+    ["gain -1e308", ["lowshelf", SR, 100, 1, -1e308]],
+    ["freq Inf q NaN", ["lowpass", SR, Infinity, NaN, 0]]]) {
+  const c = T.rbj(...args);
+  check("rbj hostile finite " + name, Object.values(c).every(Number.isFinite), JSON.stringify(c));
+}
+check("SYSTEMS frozen deep", Object.isFrozen(T.SYSTEMS) && Object.isFrozen(T.SYSTEMS.mono) &&
+  Object.isFrozen(T.SYSTEMS.car.chain) && Object.isFrozen(T.SYSTEMS.car.chain[0]));
+try { T.SYSTEMS.mono.gainDb = 99; } catch (e) { /* strict-mode throw is fine */ }
+check("registry mutation no leak", Math.abs(T.responseDbAt("mono", SR, 1000) + 3.01) < 0.01,
+  String(T.responseDbAt("mono", SR, 1000)));
+const fake = T.process("bypass", { length: 3, 0: 0.1, 1: 0.2, 2: 0.3 }, new Float64Array(3), SR);
+check("array-like rejected empty", fake.left.length === 0, String(fake.left.length));
+const strIn = T.process("bypass", "abc", new Float64Array(3), SR);
+check("string input rejected empty", strIn.left.length === 0, String(strIn.left.length));
+const arrIn = T.process("bypass", [0.1, -0.2], new Float32Array([0, 0]), SR);
+check("plain array + Float32 accepted", arrIn.left.length === 2 && arrIn.left[0] === 0.1);
+let symErr=null; try { T.process(Symbol("x"), L, R, SR); } catch (e) { symErr=e; }
+check("symbol system RangeError", symErr instanceof RangeError, symErr && symErr.constructor.name);
+let symErr2=null; try { T.rbj(Symbol("x"), SR, 1000, 1, 0); } catch (e) { symErr2=e; }
+check("symbol rbj type RangeError", symErr2 instanceof RangeError, symErr2 && symErr2.constructor.name);
 console.log(`TOTAL ${total - failures}/${total} FAILs=${failures}`);
 process.exit(failures ? 1 : 0);
