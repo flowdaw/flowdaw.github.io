@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlowDAW — Standalone DAW</title>
 <meta name="description" content="FlowDAW standalone DAW: transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load/export, signal chain stages 0-7.">
+<script>
+/* SafeBoot layer 2: global capture before features load. Layer 1 is the
+   static HTML shell itself (renders with zero JavaScript). */
+window.__faults=[];
+window.addEventListener("error",function(e){window.__faults.push({source:"window",message:String(e.message||"unknown")});});
+window.addEventListener("unhandledrejection",function(e){window.__faults.push({source:"promise",message:String(e.reason&&e.reason.message?e.reason.message:e.reason)});});
+</script>
 <style>
 :root{--bg:#0b1020;--card:rgba(255,255,255,.08);--line:rgba(255,255,255,.18);--txt:#f4f7ff;--mut:#aab6d3;--acc:#57d7ff;--acc2:#b388ff;--ok:#3ddc97;--bad:#ff6b81}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--txt);background:radial-gradient(900px 500px at 15% -10%,#274b8f 0,transparent 60%),radial-gradient(800px 500px at 90% 0,#5b2a86 0,transparent 55%),var(--bg);min-height:100vh}
@@ -79,9 +86,10 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-3</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-4</b>.</p>
 
 
+<p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
 <section class="card daw" aria-labelledby="dawHeading">
 <h2 id="dawHeading">1 · DAW — transport, timeline, tracks</h2>
 <p class="small">Press <b>Generate demo tone</b> below or upload a WAV: the clip lands on the armed track. Arm another track and load again to build up 4 tracks. Drag a clip to move it. Click the ruler or a lane to seek. Space plays/pauses.</p>
@@ -163,6 +171,13 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <p class="small">Checks the same formulas as the exe: DC blocker removes DC, RBJ biquad stable, ADAA1 finite and bounded, 997 Hz loudness vector −3.01 LKFS at 48 kHz (BS.1770 K-weighting, one channel), determinism (same input twice = identical output), silence in = silence out.</p>
 </section>
 
+<section class="card" aria-label="Validation harness">
+<h2 style="margin-top:0">3 · Validation harness</h2>
+<p class="small">Automatable checks on the processed output (or original if not processed yet): gated LUFS, true peak 4x, crest, stereo correlation, DC, clipping, plus multi-system simulation (phone, laptop, car, club, mono, low volume — house approximations). PASS/WARN/FAIL with house thresholds: target −14 LUFS, ceiling −1 dBTP. WARN/FAIL means listen — genre intent and emotion still need ears.</p>
+<div class="row"><button id="validate" class="primary" type="button">Run validation harness</button><b id="validateResult">Not run yet</b></div>
+<div id="validateOut" class="small" style="margin-top:10px"></div>
+</section>
+
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
@@ -189,6 +204,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-piano.js"></script>
 <script src="flowdaw-sequencer.js"></script>
 <script src="flowdaw-project.js"></script>
+<script src="flowdaw-validation.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -746,6 +762,44 @@ $("projExport").addEventListener("click",()=>{
       daw.bars+" bars at "+daw.bpm+" BPM)","ok");}
  catch(err){log("ERROR exporting mixdown: "+err.message,"bad");}});
 renderMixer();renderPiano();renderSequencer();
+
+/* SafeBoot layers 3-4 + validation harness wiring. */
+(function(){
+ const sbEl=$("safeBootStatus");
+ let storage=null; try{storage=window.localStorage;}catch(e){}
+ const boot=(typeof FlowDAWValidation!=="undefined")
+   ? FlowDAWValidation.createSafeBoot({storage:storage}) : null;
+ if(boot){(window.__faults||[]).forEach(f=>boot.captureError(new Error(f.message),f.source));
+   if(sbEl)sbEl.textContent=boot.statusLine()+(boot.safeMode?" — safe mode: features still load, faults named in log":"");}
+ else if(sbEl)sbEl.textContent="SafeBoot: validation module failed to load (named fault, shell intact)";
+ const btn=$("validate");
+ if(btn)btn.addEventListener("click",async()=>{
+  const out=$("validateOut"),res=$("validateResult");
+  const run=async()=>{
+   if(typeof FlowDAWValidation==="undefined")throw new Error("validation module missing");
+   let chans,sr,label;
+   if(outChannels){chans=outChannels;sr=outSr;label="processed output";}
+   else if(srcBuf){chans=[];for(let c=0;c<srcBuf.numberOfChannels;c++)chans.push(srcBuf.getChannelData(c));sr=srcBuf.sampleRate;label="original (not processed yet)";}
+   else{res.textContent="Load audio first";log("Validation: no audio loaded","warn");return;}
+   const r=FlowDAWValidation.validate(chans,sr,{targetLufs:-14,truePeakCeilingDb:-1});
+   res.textContent=r.status+" — "+label+(r.listenRequired?" · listen to this one":" · no listen needed");
+   res.className=r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad";
+   let html=r.checks.map(c=>"<div>"+(c.status==="PASS"?"✓":c.status==="WARN"?"⚠":"✗")+" <b>"+c.id+"</b> "+c.status+" — "+c.detail+"</div>").join("");
+   try{const sim=FlowDAWValidation.systemSimReport(chans,sr);
+     html+="<div style=\"margin-top:8px\"><b>System simulation</b> (LUFS delta vs bypass): "+
+       sim.map(s=>s.system+" "+(s.lufsDelta>=0?"+":"")+s.lufsDelta.toFixed(1)).join(" · ")+"</div>";}
+   catch(e){html+="<div>System simulation failed: "+e.message+"</div>";}
+   out.innerHTML=html;
+   log("Validation "+r.status+" on "+label+": LUFS "+(r.metrics.lufs===null?"—":r.metrics.lufs.toFixed(2))+
+       ", TP "+r.metrics.truePeakDb.toFixed(2)+" dBTP, crest "+r.metrics.crestDb.toFixed(2)+
+       " dB, corr "+(r.metrics.correlation===null?"—":r.metrics.correlation.toFixed(3)),
+       r.status==="PASS"?"ok":r.status==="WARN"?"warn":"bad");
+  };
+  if(boot){const done=await boot.safeLazy(run,null,"validation");
+    if(done===null){res.textContent="Validation failed — fault recorded";if(sbEl)sbEl.textContent=boot.statusLine();}}
+  else run();
+ });
+})();
 
 log("FlowDAW DAW ready: transport, timeline, 4 tracks, mixer, piano roll, sequencer, project save/load/export. Generate the demo tone or upload a WAV.");
 </script>

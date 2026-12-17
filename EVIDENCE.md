@@ -74,3 +74,44 @@ live page with real controls, and the web suite passes.
   (piano 13×16=208 + sequencer 4×16=64), 18 cells on
   (4 piano notes + 14 sequencer steps), ready log line present.
 - Manager PC retest remains the deciding proof for audible playback.
+
+## 2026-12-17 ~01:10–01:20 CET — validation harness + SafeBoot (web-4)
+
+Claim: Manager validation-harness/SafeBoot material distilled delta-only
+(`FLOWDAW-VALIDATION.md`, corrections in writing: percentages house
+estimates, BS.1770-5 current, prior-art licences unverified/nothing
+copied, error-routing claim needs A/B, ViSQOL/PEAQ blocked, .fmx
+worklet test blocked on Mac) and implemented as
+`flowdaw-validation.js` wired into the page with SafeBoot layers 1–4.
+
+### Anchors (local, before push)
+- `flowdaw-validation.js` 21,615 B sha256 `a79ec922…8334`;
+  `tests/test_validation.mjs` 8,586 B `cca315b0…f8f`.
+- Oracle RED first (module missing, exit 1) → GREEN **45/45, exit 0**:
+  LUFS anchor −3.0103 LKFS (997 Hz 0 dBFS 1 ch), dual-mono +3.01,
+  gating, TP fs/4 phase-45 sample −3.01 → TP 0.0004 dBTP, crest
+  3.0103, correlation ±1/null, Bark 24 bands peak band 8, null
+  identical floor / +1% gain −40.0 dB, mono antiphase silence,
+  phone 50 Hz −26.8 vs 1 kHz −1.2 dB, validate FAIL-closed hostile,
+  SafeBoot safeLazy fallback + watchdog safe mode at 3.
+  Two oracle corrections recorded: RLB numerator unnormalized
+  (0.043 dB), gating boundary blocks legitimately pass relative gate.
+- `index.html` = `docs/index.html` 56,019 B sha256 `c0b30894…247f`,
+  `cmp` IDENTICAL; SafeBoot head capture + status line + validation
+  card + module script tag; version web-4.
+- `timeout 120 node tests/test_web.mjs` exit 0, **75 PASS, FAILs=0**
+  (72 prior + safeboot status + validation runs + checks rendered;
+  harness on demo original honestly FAIL/listenRequired).
+  Test extraction fixed for two inline script blocks.
+- Zero other-project references: `grep -ci` = 0 in index, module, tests.
+- Base check: live page before push 52,112 B `5838729b…b02e` ==
+  pre-edit backup, no divergence on claimed paths (concurrent
+  dual-thread/codec commits touched other files).
+- Reproduce: `node tests/test_validation.mjs && timeout 120 node tests/test_web.mjs`
+
+### Honest reds
+- True peak is a 4× estimate, not a certified meter; system-sim
+  chains are house approximations; thresholds house defaults until
+  calibrated on reference masters; residual null ≠ PEAQ/ViSQOL.
+- Live read-back recorded in follow-up after push; until then
+  "live" UNVERIFIED. Manager PC retest deciding for audible playback.

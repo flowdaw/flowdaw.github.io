@@ -6,8 +6,8 @@ import vm from "node:vm";
 
 const html = readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
 const moduleSrcs = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(x => x[1]);
-const m = html.match(/<script>([\s\S]*)<\/script>/);
-if (!m) { console.error("FAIL no inline script"); process.exit(1); }
+const inlineBlocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x => x[1]);
+if (!inlineBlocks.length) { console.error("FAIL no inline script"); process.exit(1); }
 
 let failures = 0;
 const check = (name, ok, detail = "") => {
@@ -68,7 +68,7 @@ for (const srcName of moduleSrcs) {
   const code = readFileSync(new URL("../" + srcName, import.meta.url), "utf8");
   vm.runInContext(code, sandbox, { filename: srcName });
 }
-const src = m[1] + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16Blob,sanitize,dbAmp,makeRngSeeded,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx,roll,seqPattern,mixerChannels,buildProject,renderMixer,renderPiano,renderSequencer};";
+const src = inlineBlocks.join("\n") + "\n;globalThis.__api={Channel,DCBlocker,RBJ,ADAA,Loudness,encodeWav16Blob,sanitize,dbAmp,makeRngSeeded,TransportMath,daw,dawPlay,dawPause,dawSeek,dawAssignClip,ctx,roll,seqPattern,mixerChannels,buildProject,renderMixer,renderPiano,renderSequencer};";
 vm.runInContext(src, sandbox);
 const api = sandbox.__api;
 check("script loads headless", !!api);
@@ -238,10 +238,12 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
 {
   // Module wiring: script tags present, globals loaded, UI rendered
   check("modules wired via script tags", JSON.stringify(moduleSrcs) ===
-    JSON.stringify(["flowdaw-mixer.js", "flowdaw-piano.js", "flowdaw-sequencer.js", "flowdaw-project.js"]),
+    JSON.stringify(["flowdaw-mixer.js", "flowdaw-piano.js", "flowdaw-sequencer.js", "flowdaw-project.js", "flowdaw-validation.js"]),
     moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
-    sandbox.FlowDAWSequencer && sandbox.FlowDAWProject));
+    sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation));
+  check("safeboot status line rendered", /SafeBoot/.test(els.safeBootStatus.textContent),
+    els.safeBootStatus.textContent);
   check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
   check("piano grid 13 rows", els.pianoGrid.children.length === 13, String(els.pianoGrid.children.length));
   check("sequencer grid 4 lanes", els.seqGrid.children.length === 4, String(els.seqGrid.children.length));
@@ -304,6 +306,12 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   await els.projFile._handlers.change({ target: { files: [{ name: "bad.json", text: async () => "{nope" }], value: "x" } });
   check("bad project load error logged", els.log.children.some(c => /ERROR loading project/.test(c.textContent)));
 }
+
+await els.validate._handlers.click();
+check("validation harness runs, PASS/WARN/FAIL shown",
+  /^(PASS|WARN|FAIL)/.test(els.validateResult.textContent), els.validateResult.textContent);
+check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &&
+  /System simulation/.test(els.validateOut.innerHTML));
 
 console.log(failures ? `TOTAL FAILs=${failures}` : "TOTAL FAILs=0");
 process.exit(failures ? 1 : 0);
