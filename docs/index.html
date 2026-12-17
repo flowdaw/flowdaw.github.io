@@ -86,7 +86,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-10</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-12</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -366,6 +366,38 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <span class="small" id="rtState" aria-live="polite">Preview not started · queue idle</span></div>
 </section>
 
+<section class="card" aria-label="Removal compensation">
+<h2 style="margin-top:0">13 · Removal compensation (30 Hz sub / 16 kHz air)</h2>
+<p class="small">Manager rule: removing bass or air must be compensated. Sub: steep zero-phase HP at cutoff, removed mono signal generates 60/90 Hz-region harmonics (dual-mono, mono-safe) + low shelf + loudness makeup, true-peak ceiling, only-improving gate vs HP-only (reverts if not better). Air: steep LP, alias-guarded exciter band-limited 8–12 kHz + high shelf + makeup, same gate vs LP-only. Measured band energy / loudness proxy / crest / TP shown; offline render.</p>
+<div class="row">
+<label class="ctl">Sub cutoff Hz<input id="subCut" type="number" min="15" max="60" step="1" value="30"></label>
+<label class="ctl">Amount %<input id="subAmt" type="number" min="0" max="150" step="5" value="100"></label>
+<button id="subApply" class="primary" type="button">Remove sub + compensate</button>
+<span class="small" id="subState" aria-live="polite">Not applied yet</span></div>
+<div class="row" style="margin-top:10px">
+<label class="ctl">Air cutoff Hz<input id="airCut" type="number" min="8000" max="19000" step="500" value="16000"></label>
+<label class="ctl">Amount %<input id="airAmt" type="number" min="0" max="150" step="5" value="100"></label>
+<button id="airApply" class="primary" type="button">Remove air + compensate</button>
+<span class="small" id="airState" aria-live="polite">Not applied yet</span></div>
+</section>
+
+<section class="card" aria-label="Sidechain Dynamic EQ">
+<h2 style="margin-top:0">14 · Sidechain Dynamic EQ (4 bands, key-ducked)</h2>
+<p class="small">Each band is a peaking EQ whose gain is pulled negative by a key signal: key &rarr; band-filter at the band freq/Q &rarr; peak envelope (attack/release) &rarr; GR = &minus;(1&minus;1/ratio)&middot;max(0, key level dB &minus; threshold), capped by Range. Key per band: <b>internal</b> (the audio itself), <b>external</b> (key file below), <b>demo</b> (generated kick pulses every 0.5 s), or <b>off</b> (exact identity). Global source can override all bands. External key missing = that band 0 GR identity, labelled — never invented ducking. Short key = silence after its end; long key truncated. Offline render into processed output (Play/Download), latency 0, no lookahead so very fast attacks can let a transient edge through. Default: Band 1 demo-kick ducks 80 Hz; switch sources/freqs per band.</p>
+<div class="row">
+<label class="ctl">Global key source<select id="scGlobalSource"><option value="per-band" selected>per-band (use rows below)</option><option value="internal">internal (all bands)</option><option value="external">external (all bands)</option><option value="demo">demo kick (all bands)</option><option value="off">off (all bands, identity)</option></select></label>
+<label class="ctl">External key file<input id="scKeyFile" type="file" accept="audio/*"></label>
+<button id="scDemo" type="button">Demo key: play kick pulses + arm demo</button>
+<button id="scApply" class="primary" type="button">Apply Sidechain Dynamic EQ</button>
+<span class="small" id="scState" aria-live="polite">Not applied yet · no external key loaded</span></div>
+<div class="row" style="margin-top:8px"><b>Band 1</b><label class="ctl">Key source<select id="scSource0"><option value="internal">internal</option><option value="external">external</option><option value="demo" selected>demo</option><option value="off">off</option></select></label><label class="ctl">Freq Hz<input id="scFreq0" type="number" min="20" max="18000" step="1" value="80"></label><label class="ctl">Q<input id="scQ0" type="number" min="0.3" max="12" step="0.1" value="1.0"></label><label class="ctl">Threshold dB<input id="scThr0" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio0" type="number" min="1" max="20" step="0.5" value="4"></label><label class="ctl">Attack ms<input id="scAtk0" type="number" min="0.1" max="500" step="0.5" value="5"></label><label class="ctl">Release ms<input id="scRel0" type="number" min="5" max="2000" step="5" value="150"></label><label class="ctl">Range max cut dB<input id="scRange0" type="number" min="0" max="24" step="1" value="12"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 2</b><label class="ctl">Key source<select id="scSource1"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq1" type="number" min="20" max="18000" step="1" value="250"></label><label class="ctl">Q<input id="scQ1" type="number" min="0.3" max="12" step="0.1" value="1.0"></label><label class="ctl">Threshold dB<input id="scThr1" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio1" type="number" min="1" max="20" step="0.5" value="3"></label><label class="ctl">Attack ms<input id="scAtk1" type="number" min="0.1" max="500" step="0.5" value="10"></label><label class="ctl">Release ms<input id="scRel1" type="number" min="5" max="2000" step="5" value="200"></label><label class="ctl">Range max cut dB<input id="scRange1" type="number" min="0" max="24" step="1" value="9"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 3</b><label class="ctl">Key source<select id="scSource2"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq2" type="number" min="20" max="18000" step="1" value="1000"></label><label class="ctl">Q<input id="scQ2" type="number" min="0.3" max="12" step="0.1" value="1.4"></label><label class="ctl">Threshold dB<input id="scThr2" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio2" type="number" min="1" max="20" step="0.5" value="3"></label><label class="ctl">Attack ms<input id="scAtk2" type="number" min="0.1" max="500" step="0.5" value="5"></label><label class="ctl">Release ms<input id="scRel2" type="number" min="5" max="2000" step="5" value="150"></label><label class="ctl">Range max cut dB<input id="scRange2" type="number" min="0" max="24" step="1" value="9"></label></div>
+<div class="row" style="margin-top:8px"><b>Band 4</b><label class="ctl">Key source<select id="scSource3"><option value="internal">internal</option><option value="external">external</option><option value="demo">demo</option><option value="off" selected>off</option></select></label><label class="ctl">Freq Hz<input id="scFreq3" type="number" min="20" max="18000" step="1" value="4000"></label><label class="ctl">Q<input id="scQ3" type="number" min="0.3" max="12" step="0.1" value="1.4"></label><label class="ctl">Threshold dB<input id="scThr3" type="number" min="-60" max="0" step="1" value="-24"></label><label class="ctl">Ratio<input id="scRatio3" type="number" min="1" max="20" step="0.5" value="2"></label><label class="ctl">Attack ms<input id="scAtk3" type="number" min="0.1" max="500" step="0.5" value="2"></label><label class="ctl">Release ms<input id="scRel3" type="number" min="5" max="2000" step="5" value="100"></label><label class="ctl">Range max cut dB<input id="scRange3" type="number" min="0" max="24" step="1" value="6"></label></div>
+<canvas id="scCanvas" width="720" height="120" style="width:100%;max-width:720px;background:#111;border-radius:8px;margin-top:10px" aria-label="Gain reduction curve per band"></canvas>
+<div id="scGrText" class="small" style="margin-top:6px;white-space:pre-wrap">GR curve appears here after Apply (one line per band, dB below zero line).</div>
+</section>
+
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
@@ -415,6 +447,8 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-truepeak.js"></script>
 <script src="flowdaw-worker.js"></script>
 <script src="flowdaw-realtime.js"></script>
+<script src="flowdaw-subcomp.js"></script>
+<script src="flowdaw-sidechain-eq.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -1636,6 +1670,92 @@ renderMixer();renderPiano();renderSequencer();
      " -> "+r.stats.peakOut.toFixed(3);
    log("Vocal Assistant "+r.chain.style+" GRmax "+r.stats.grMaxDb.toFixed(1)+"dB","ok");
  }));
+
+ /* Removal compensation: sub 30Hz + air 16kHz (Manager rules) */
+ function compApply(kind){
+   if(typeof FlowDAWSubComp==="undefined")throw new Error("subcomp module missing");
+   const base=baseChans();const st=$(kind+"State");
+   if(!base){st.textContent="Load audio first";return;}
+   const chans=base.chans.map(c=>Float64Array.from(c));
+   const r=kind==="sub"
+     ?FlowDAWSubComp.process(chans,base.sr,{cutoffHz:Number($("subCut").value),amount:Number($("subAmt").value)/100,ceilingDb:-1})
+     :FlowDAWSubComp.processAir(chans,base.sr,{cutoffHz:Number($("airCut").value),amount:Number($("airAmt").value)/100,ceilingDb:-1});
+   setOut(r.channels,base.sr,kind==="sub"?"Sub removal + compensation":"Air removal + compensation");
+   const q=r.report,f=v=>v.toFixed(1);
+   st.textContent=q.gate.verdict+" · removed RMS "+q.removedRms.toFixed(3)+
+     (kind==="sub"?" · sub "+f(q.subEnergyDb.before)+"→"+f(q.subEnergyDb.after)+" dB · bass40-120 "+f(q.bassEnergyDb.hpOnly)+"→"+f(q.bassEnergyDb.after)+" dB (HP-only→comp)"
+                  :" · air "+f(q.airEnergyDb.before)+"→"+f(q.airEnergyDb.after)+" dB · bright8-12k "+f(q.brightnessDb.lpOnly)+"→"+f(q.brightnessDb.after)+" dB (LP-only→comp)")+
+     " · loudness proxy "+f(q.loudnessDb.before)+"→"+f(q.loudnessDb.after)+" · crest "+f(q.crestDb.before)+"→"+f(q.crestDb.after)+
+     " · TP "+q.truePeakDb.after.toFixed(2)+" dBTP · mono loss "+q.monoLossDb.after.toFixed(2)+" dB · makeup +"+q.makeupDb.toFixed(1)+" dB";
+   log(kind+" compensation: "+q.gate.verdict+" TP "+q.truePeakDb.after.toFixed(2),"ok");
+ }
+ if($("subApply"))$("subApply").addEventListener("click",safe("sub",()=>compApply("sub")));
+ if($("airApply"))$("airApply").addEventListener("click",safe("air",()=>compApply("air")));
+
+/* Sidechain Dynamic EQ: external/demo/internal/off key per band */
+ let scKeyChans=null,scKeySr=48000,scKeyName="";
+ if($("scKeyFile"))$("scKeyFile").addEventListener("change",async e=>{
+   const f=e.target.files[0];if(!f)return;
+   if(f.size>300*1024*1024){$("scState").textContent="Key rejected: "+f.name+" over 300 MB cap, previous key unchanged";log("Sidechain key rejected (size) "+f.name,"bad");e.target.value="";return;}
+   try{const buf=await ctx().decodeAudioData(await f.arrayBuffer());
+     if(buf.duration>1200||buf.numberOfChannels>8){$("scState").textContent="Key rejected: "+buf.duration.toFixed(1)+" s / "+buf.numberOfChannels+" ch over limits (1200 s, 8 ch), previous key unchanged";log("Sidechain key rejected (limits) "+f.name,"bad");}
+     else{scKeyChans=[];for(let c=0;c<buf.numberOfChannels;c++)scKeyChans.push(Float64Array.from(buf.getChannelData(c)));
+       scKeySr=buf.sampleRate;scKeyName=f.name;
+       $("scState").textContent="External key loaded: "+f.name+" "+buf.numberOfChannels+" ch "+buf.sampleRate+" Hz "+buf.duration.toFixed(2)+" s — set a band (or global) source to external, then Apply";
+       log("Sidechain external key loaded "+f.name+" "+buf.duration.toFixed(2)+"s","ok");}}
+   catch(err){$("scState").textContent="Key could not be decoded ("+err.message+") — previous key unchanged";log("ERROR decoding sidechain key "+f.name+": "+err.message,"bad");}
+   e.target.value="";});
+ if($("scDemo"))$("scDemo").addEventListener("click",safe("sc",()=>{
+   if(typeof FlowDAWSidechainEq==="undefined")throw new Error("sidechain-eq module missing");
+   const base=baseChans(),sr=base?base.sr:48000;
+   const kick=FlowDAWSidechainEq.demoKey(sr,2);
+   playChans([kick,kick],sr);
+   if($("scGlobalSource").value==="off")$("scGlobalSource").value="per-band";
+   if($("scSource0").value==="off")$("scSource0").value="demo";
+   $("scState").textContent="Demo key playing: generated kick pulses every 0.5 s (pitch sweep 160->45 Hz). Band 1 source = "+$("scSource0").value+", global = "+$("scGlobalSource").value+" — Apply to duck the audio with it";
+   log("Sidechain demo key: kick pulses armed, band1="+$("scSource0").value,"ok");}));
+ function drawScGr(report){
+   const cv=$("scCanvas");if(!cv||!cv.getContext)return;const g=cv.getContext("2d");
+   const W=cv.width,H=cv.height,colors=["#e8a33d","#4dc3ff","#7dff8a","#ff7dd1"];
+   g.fillStyle="#111";g.fillRect(0,0,W,H);
+   g.strokeStyle="#555";g.beginPath();g.moveTo(0,14);g.lineTo(W,14);g.stroke();
+   g.fillStyle="#888";g.fillText("0 dB GR",4,11);g.fillText("-24 dB",4,H-4);
+   report.bands.forEach((b,bi)=>{const curve=b.grCurve;if(!curve||!curve.length)return;
+     g.strokeStyle=colors[bi%4];g.beginPath();
+     for(let x=0;x<W;x++){const v=curve[Math.min(curve.length-1,Math.floor(x/W*curve.length))];
+       const y=14+Math.min(24,-v)/24*(H-24);x===0?g.moveTo(x,y):g.lineTo(x,y);}
+     g.stroke();g.fillStyle=colors[bi%4];
+     g.fillText("B"+(bi+1)+" "+Math.round(b.freq)+"Hz "+b.source+" max "+b.grMaxDb.toFixed(1)+"dB",8+bi*175,26);});}
+ if($("scApply"))$("scApply").addEventListener("click",safe("sc",()=>{
+   if(typeof FlowDAWSidechainEq==="undefined")throw new Error("sidechain-eq module missing");
+   const base=baseChans();if(!base){$("scState").textContent="Load audio first (demo tone or upload above), then Apply";return;}
+   const bands=[0,1,2,3].map(i=>({source:$("scSource"+i).value,
+     freq:Number($("scFreq"+i).value),q:Number($("scQ"+i).value),
+     thresholdDb:Number($("scThr"+i).value),ratio:Number($("scRatio"+i).value),
+     attackMs:Number($("scAtk"+i).value),releaseMs:Number($("scRel"+i).value),
+     rangeDb:Number($("scRange"+i).value)}));
+   const globalSource=$("scGlobalSource").value;
+   const needsExt=globalSource==="external"||(globalSource==="per-band"&&bands.some(b=>b.source==="external"));
+   let extKey=null,keyNote="";
+   if(needsExt&&scKeyChans){
+     extKey=scKeySr===base.sr?scKeyChans
+       :scKeyChans.map(c=>FlowDAWSidechainEq.resampleLinear(c,scKeySr,base.sr));
+     keyNote=" external key "+scKeyName+(scKeySr===base.sr?"":" resampled "+scKeySr+"->"+base.sr+" Hz (linear)")+
+       " "+(extKey[0].length/base.sr).toFixed(2)+"s vs audio "+(base.chans[0].length/base.sr).toFixed(2)+"s";}
+   const r=FlowDAWSidechainEq.process(base.chans.map(c=>Float64Array.from(c)),base.sr,
+     {bands:bands,globalSource:globalSource==="per-band"?undefined:globalSource,externalKey:extKey});
+   if(!r.applied){$("scState").textContent="Fail-closed: "+r.report.reason;log("Sidechain Dynamic EQ "+r.report.reason,"warn");return;}
+   setOut(r.channels,base.sr,"Sidechain Dynamic EQ");
+   drawScGr(r.report);
+   const lines=r.report.bands.map(b=>"Band "+(b.index+1)+" "+Math.round(b.freq)+" Hz Q"+b.q+" "+b.source+
+     (b.keyMissing?" (KEY MISSING -> 0 GR)":"")+" key level max "+(b.keyLevelMaxDb<=-239?"-inf":b.keyLevelMaxDb.toFixed(1))+
+     " dB · GR max "+b.grMaxDb.toFixed(2)+" dB mean "+b.grMeanDb.toFixed(2)+" dB");
+   $("scGrText").textContent=lines.join("\n");
+   const anyGr=r.report.bands.some(b=>b.grMaxDb<0);
+   $("scState").textContent="Applied on "+base.label+" · "+r.report.reason+keyNote+
+     (anyGr?"":" · no band ducked (identity output — check source/threshold/key)")+
+     " · peak "+r.report.peakIn.toFixed(3)+" -> "+r.report.peakOut.toFixed(3)+" · latency 0";
+   log("Sidechain Dynamic EQ applied: "+r.report.bands.map(b=>"B"+(b.index+1)+" "+b.source+" GRmax "+b.grMaxDb.toFixed(2)+"dB").join(" · "),"ok");}));
 
  /* Realtime preview wiring */
  let rtChain=null,rtBypassed=false;

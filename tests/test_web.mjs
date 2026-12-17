@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "spaceWet" ? "18" : id === "spaceDecay" ? "1.8" : id === "spacePredelay" ? "12" : id === "tpCeiling" ? "-1" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : id === "widthAmt" ? "100" : id === "widthCents" ? "12" : id === "widthShimmer" ? "25" : id === "vocalStyle" ? "sung" : id === "vocalThr" ? "-18" : id === "vocalRatio" ? "3" : id === "vocalPresence" ? "3" : id === "vocalMakeup" ? "3" : id.startsWith("decayEq") ? "1" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "spaceWet" ? "18" : id === "spaceDecay" ? "1.8" : id === "spacePredelay" ? "12" : id === "tpCeiling" ? "-1" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : id === "widthAmt" ? "100" : id === "widthCents" ? "12" : id === "widthShimmer" ? "25" : id === "vocalStyle" ? "sung" : id === "vocalThr" ? "-18" : id === "vocalRatio" ? "3" : id === "vocalPresence" ? "3" : id === "vocalMakeup" ? "3" : id === "subCut" ? "30" : id === "subAmt" ? "100" : id === "airCut" ? "16000" : id === "airAmt" ? "100" : id.startsWith("decayEq") ? "1" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
@@ -274,11 +274,11 @@ check("honest labels present", html.includes("Stage 6 · Space") && html.include
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", moduleSrcs.length === 27 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 29 && moduleSrcs.includes("flowdaw-subcomp.js") && moduleSrcs.includes("flowdaw-sidechain-eq.js") && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js") && moduleSrcs.includes("flowdaw-space.js") && moduleSrcs.includes("flowdaw-truepeak.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
-    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum && sandbox.FlowDAWWidth && sandbox.FlowDAWVocal && sandbox.FlowDAWSpace && sandbox.FlowDAWTruePeak));
+    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum && sandbox.FlowDAWWidth && sandbox.FlowDAWVocal && sandbox.FlowDAWSpace && sandbox.FlowDAWTruePeak && sandbox.FlowDAWSubComp && sandbox.FlowDAWSidechainEq));
   check("safeboot status line rendered", /SafeBoot/.test(els.safeBootStatus.textContent),
     els.safeBootStatus.textContent);
   check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
@@ -452,6 +452,32 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
   await els.decayFlat._handlers.click();
   check("decay reset flat", els.decayEq2.value === "1");
   check("pass4 section labels honest", html.includes("11 \u00b7 Width") && html.includes("Decay Rate EQ") && html.includes("loop-lock"));
+  await els.demo._handlers.click();
+  await els.subApply._handlers.click();
+  check("sub compensation measured shown", /sub .*dB/.test(els.subState.textContent) && /TP -?\d/.test(els.subState.textContent), els.subState.textContent);
+  await els.airApply._handlers.click();
+  check("air compensation measured shown", /air .*dB/.test(els.airState.textContent) && /bright8-12k/.test(els.airState.textContent), els.airState.textContent);
+  check("section13 label", html.includes("13 \u00b7 Removal compensation"));
+  // Section 14 Sidechain Dynamic EQ wiring: demo key arm + apply + GR readout
+  check("section14 label", html.includes("14 \u00b7 Sidechain Dynamic EQ") && html.includes("External key file") && html.includes("Demo key: play kick pulses"));
+  els.scGlobalSource.value = "per-band";
+  const scDefs = [[80,1,-24,4,5,150,12,"demo"],[250,1,-24,3,10,200,9,"off"],[1000,1.4,-24,3,5,150,9,"off"],[4000,1.4,-24,2,2,100,6,"off"]];
+  scDefs.forEach((d,i)=>{ els["scFreq"+i].value=String(d[0]); els["scQ"+i].value=String(d[1]);
+    els["scThr"+i].value=String(d[2]); els["scRatio"+i].value=String(d[3]);
+    els["scAtk"+i].value=String(d[4]); els["scRel"+i].value=String(d[5]);
+    els["scRange"+i].value=String(d[6]); els["scSource"+i].value=d[7]; });
+  await els.scDemo._handlers.click();
+  check("sidechain demo key arms + plays", /Demo key playing: generated kick pulses/.test(els.scState.textContent), els.scState.textContent);
+  await els.scApply._handlers.click();
+  check("sidechain apply GR readout per band", /Band 1 80 Hz Q1 demo/.test(els.scGrText.textContent) &&
+    /GR max -\d/.test(els.scGrText.textContent) && /Band 4 4000 Hz/.test(els.scGrText.textContent), els.scGrText.textContent);
+  check("sidechain apply state + processed output", /Applied on/.test(els.scState.textContent) &&
+    els.download.disabled === false, els.scState.textContent);
+  els.scGlobalSource.value = "external"; // no key file loaded in stub
+  await els.scApply._handlers.click();
+  check("sidechain external missing labelled identity", /external key missing/.test(els.scState.textContent) &&
+    /KEY MISSING/.test(els.scGrText.textContent), els.scState.textContent);
+  els.scGlobalSource.value = "per-band";
   // Loop-lock integration: transport play schedules piano+drums every bar
   els.loopLock.checked = true; els.loopLock._handlers.change({ target: els.loopLock });
   const srcBefore = api.ctx().sources.length;
