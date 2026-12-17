@@ -86,7 +86,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-7</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-8</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -98,6 +98,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <button id="dawPlay" class="primary" type="button" aria-label="Play DAW timeline" aria-pressed="false" disabled>▶ Play</button>
 <button id="dawStop" type="button" aria-label="Stop DAW timeline">⏹ Stop</button>
 <button id="dawLoop" type="button" aria-label="Loop DAW timeline" aria-pressed="false">Loop</button>
+<label class="ctl">Piano+drums loop-lock<input id="loopLock" type="checkbox" checked></label>
 <label class="ctl">Tempo (BPM)<input id="dawBpm" type="number" min="40" max="240" step="1" value="120"></label>
 <label class="ctl">Bars<select id="dawBars" aria-label="Project length in bars"><option>4</option><option selected>8</option><option>16</option></select></label>
 <span class="pos" id="dawPos">Bar 1 · Beat 1 · 0:00.0</span>
@@ -114,14 +115,14 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <p class="small">Per-track fader (dB), constant-power pan, mute and solo — synced with the track headers and applied live during playback.</p>
 <div class="mixer" id="mixer"></div>
 <h3>Piano roll</h3>
-<p class="small">Click cells to add/remove notes (C4–C5, 16 steps = 4 beats). Play sounds the notes at the transport tempo.</p>
+<p class="small">Click cells to add/remove notes (C4–C5, 16 steps = 4 beats). Play sounds the notes at the transport tempo. With loop-lock on, transport Play schedules the piano bar at every bar of the timeline, aligned to the playhead, and Loop repeats it.</p>
 <div class="row"><button id="pianoPlay" type="button">▶ Play piano</button>
 <button id="pianoClear" type="button">Clear notes</button>
 <button id="pianoQuantize" type="button">Quantize to step</button>
 <span class="small" id="pianoState" aria-live="polite"></span></div>
 <div class="gridwrap"><div id="pianoGrid" role="group" aria-label="Piano roll grid"></div></div>
 <h3>Step sequencer</h3>
-<p class="small">Kick, snare, hat, clap — 16 steps, click to toggle. Play runs one bar at the transport tempo with swing.</p>
+<p class="small">Kick, snare, hat, clap — 16 steps, click to toggle. Play runs one bar at the transport tempo with swing. With loop-lock on, transport Play schedules the pattern at every bar, aligned to the playhead.</p>
 <div class="row"><button id="seqPlay" type="button">▶ Play pattern</button>
 <button id="seqEuclid" type="button">Euclidean hats</button>
 <button id="seqClear" type="button">Clear pattern</button>
@@ -245,6 +246,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <label class="ctl">Late decay s<input id="rvDecay" type="number" min="0.2" max="8" step="0.1" value="2.2"></label>
 <button id="rvApply" class="primary" type="button">Apply tri-engine reverb</button>
 <span class="small" id="rvState" aria-live="polite"></span></div>
+<div class="row" style="margin-top:10px"><span class="small"><b>Decay Rate EQ</b> late-tail RT60 multiplier per band (0.25–4×, 1 = flat = bit-identical):</span><label class="ctl">125 Hz<input id="decayEq0" type="number" min="0.25" max="4" step="0.25" value="1"></label><label class="ctl">250 Hz<input id="decayEq1" type="number" min="0.25" max="4" step="0.25" value="1"></label><label class="ctl">500 Hz<input id="decayEq2" type="number" min="0.25" max="4" step="0.25" value="1"></label><label class="ctl">1000 Hz<input id="decayEq3" type="number" min="0.25" max="4" step="0.25" value="1"></label><label class="ctl">2000 Hz<input id="decayEq4" type="number" min="0.25" max="4" step="0.25" value="1"></label><label class="ctl">4000 Hz<input id="decayEq5" type="number" min="0.25" max="4" step="0.25" value="1"></label><button id="decayFlat" type="button">Reset flat</button></div>
 </section>
 
 <section class="card" aria-label="Grab EQ layers repair">
@@ -324,6 +326,26 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <div id="albumOut" class="small" style="margin-top:8px;white-space:pre-wrap"></div>
 </section>
 
+
+<section class="card" aria-label="Width and vocal assistant">
+<h2 style="margin-top:0">11 · Width (micro-detune + shimmer) + Vocal Assistant</h2>
+<p class="small">Width renders the mono mid signal to a stereo pair: left/right micro-detuned by cents, optional octave shimmer layer; correlation / mono-sum / side are measured from the render, not promised. Vocal Assistant is a one-click sung / rapped / spoken chain (rumble high-pass, presence EQ, compressor, makeup, soft ceiling) with every parameter editable below. Results land in processed output for Play/Download. Offline renders, not real-time inserts.</p>
+<div class="row">
+<label class="ctl">Width amount %<input id="widthAmt" type="number" min="0" max="100" step="5" value="100"></label>
+<label class="ctl">Detune cents<input id="widthCents" type="number" min="0" max="25" step="1" value="12"></label>
+<label class="ctl">Shimmer %<input id="widthShimmer" type="number" min="0" max="100" step="5" value="0"></label>
+<button id="widthApply" class="primary" type="button">Apply Width</button>
+<span class="small" id="widthState" aria-live="polite">Not applied yet</span></div>
+<div class="row" style="margin-top:10px">
+<label class="ctl">Vocal style<select id="vocalStyle"><option value="sung">Sung</option><option value="rapped">Rapped</option><option value="spoken">Spoken</option></select></label>
+<label class="ctl">Threshold dB<input id="vocalThr" type="number" min="-48" max="0" step="1" value="-18"></label>
+<label class="ctl">Ratio<input id="vocalRatio" type="number" min="1" max="20" step="0.5" value="3"></label>
+<label class="ctl">Presence dB<input id="vocalPresence" type="number" min="-12" max="12" step="1" value="3"></label>
+<label class="ctl">Makeup dB<input id="vocalMakeup" type="number" min="-12" max="24" step="1" value="3"></label>
+<button id="vocalApply" class="primary" type="button">Apply Vocal Assistant</button>
+<span class="small" id="vocalState" aria-live="polite">Not applied yet</span></div>
+</section>
+
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
@@ -367,6 +389,8 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-density.js"></script>
 <script src="flowdaw-learn.js"></script>
 <script src="flowdaw-album.js"></script>
+<script src="flowdaw-width.js"></script>
+<script src="flowdaw-vocal.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -619,6 +643,13 @@ const TransportMath={
  secondsAtBar:(bar,bpm)=>Math.max(0,bar)*4*TransportMath.secPerBeat(bpm),
  snapBeat:(sec,bpm)=>Math.round(Math.max(0,sec)/TransportMath.secPerBeat(bpm))*TransportMath.secPerBeat(bpm),
  trackAudible:(t,anySolo)=>!t.mute&&(!anySolo||t.solo),
+ loopOffsets:(eventTimesSec,pos,projSec,barSec)=>{const out=[];
+   if(!(barSec>0)||!(projSec>0))return out;
+   const firstBar=Math.floor(Math.max(0,pos)/barSec);
+   for(let bar=firstBar;bar*barSec<projSec;bar++)
+     (eventTimesSec||[]).forEach((t,i)=>{const abs=bar*barSec+t;
+       if(abs>=pos-1e-9&&abs<projSec)out.push({whenOffset:abs-pos,absTime:abs,bar:bar,index:i});});
+   return out.sort((a,b)=>a.whenOffset-b.whenOffset);},
  clipSchedule:(clip,pos,projSec)=>{if(!clip||!(clip.duration>0))return null;
    const start=clip.start||0,end=start+clip.duration;
    if(pos>=end||pos>=projSec)return null;
@@ -627,7 +658,7 @@ const TransportMath={
    const duration=Math.min(clip.duration-offset,projSec-pos-whenOffset);
    return duration>0?{whenOffset,offset,duration}:null;}
 };
-const daw={bpm:120,bars:8,pos:0,playing:false,loop:false,startedAt:0,startPos:0,sources:[],raf:0,
+const daw={bpm:120,bars:8,pos:0,playing:false,loop:false,loopLock:true,loopScheduled:0,startedAt:0,startPos:0,sources:[],raf:0,
  tracks:[1,2,3,4].map(i=>({name:"Track "+i,mute:false,solo:false,arm:i===1,gain:0.8912509381337456,faderDb:-1,pan:0,clip:null,gainNode:null,panNode:null}))};
 function dawProjSec(){return TransportMath.projectSec(daw.bars,daw.bpm);}
 function dawAnySolo(){return daw.tracks.some(t=>t.solo);}
@@ -709,6 +740,8 @@ function dawSchedule(){const c=ctx();dawStopSources();
     g.connect(pn);pn.connect(c.destination);t.panNode=pn;}
   else g.connect(c.destination);
   src.start(t0+sch.whenOffset,sch.offset,sch.duration);daw.sources.push(src);});
+ daw.loopScheduled=0;
+ if(daw.loopLock&&typeof scheduleLoopLocked==="function")daw.loopScheduled=scheduleLoopLocked(t0);
  daw.playing=true;$("dawPlay").textContent="⏸ Pause";
  $("dawPlay").setAttribute("aria-pressed","true");$("dawPlay").setAttribute("aria-label","Pause DAW timeline");
  dawState("Playing from "+dawFmtPos(daw.pos)+(daw.loop?" · loop on":""));
@@ -718,7 +751,8 @@ function dawSchedule(){const c=ctx();dawStopSources();
      daw.pos=proj;dawPause(false);dawState("Stopped at end · "+dawFmtPos(daw.pos));return;}
    dawUpdatePlayhead();daw.raf=requestAnimationFrame(tick);};
  cancelAnimationFrame(daw.raf);daw.raf=requestAnimationFrame(tick);}
-function dawPlay(){if(!dawHasClip()){log("DAW: add audio to a track first","warn");return;}
+function dawPlay(){if(!dawHasClip()&&!(daw.loopLock&&typeof hasLoopContent==="function"&&hasLoopContent())){
+  log("DAW: add audio to a track first (or enable loop-lock with piano/drum content)","warn");return;}
  if(daw.pos>=dawProjSec())daw.pos=0;ctx().resume();dawSchedule();log("DAW playing · "+daw.bpm+" BPM · "+daw.bars+" bars");}
 function dawPause(announce=true){if(daw.playing)daw.pos=Math.min(dawProjSec(),daw.startPos+Math.max(0,ctx().currentTime-daw.startedAt));
  daw.playing=false;cancelAnimationFrame(daw.raf);dawStopSources();
@@ -736,6 +770,10 @@ function dawAssignClip(buf,name){const t=daw.tracks.find(x=>x.arm)||daw.tracks[0
 $("dawPlay").addEventListener("click",()=>daw.playing?dawPause():dawPlay());
 $("dawStop").addEventListener("click",()=>{dawPause(false);daw.pos=0;dawUpdatePlayhead();dawState("Stopped · Bar 1");log("DAW stopped");});
 $("dawStart").addEventListener("click",()=>dawSeek(0));
+if($("loopLock"))$("loopLock").addEventListener("change",e=>{daw.loopLock=!!e.target.checked;
+ if(daw.loopLock)$("dawPlay").disabled=false;
+ dawState("Piano+drums loop-lock "+(daw.loopLock?"on — transport Play schedules them every bar":"off"));
+ log("DAW loop-lock "+(daw.loopLock?"on":"off"));if(daw.playing)dawSchedule();});
 $("dawLoop").addEventListener("click",e=>{daw.loop=!daw.loop;
  e.currentTarget.setAttribute("aria-pressed",String(daw.loop));
  dawState("Loop "+(daw.loop?"on":"off"));log("DAW loop "+(daw.loop?"on":"off"));});
@@ -814,7 +852,7 @@ function playPiano(){const notes=roll.list();
   g.gain.setValueAtTime(0.0001,start);
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002,0.35*FlowDAWPiano.velocityGain(n.velocity)),start+0.01);
   g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
-  o.connect(g);g.connect(c.destination);o.start(start);o.stop(start+dur+0.05);});
+  o.connect(g);g.connect(c.destination);o.start(start);o.stop(start+dur+0.05);daw.sources.push(o);});
  log("Piano playing "+notes.length+" notes at "+daw.bpm+" BPM","ok");}
 $("pianoPlay").addEventListener("click",playPiano);
 $("pianoClear").addEventListener("click",()=>{roll.clear();renderPiano();log("Piano notes cleared");});
@@ -843,7 +881,7 @@ function drumHit(c,lane,when,vel){const g=c.createGain();g.connect(c.destination
  if(lane==="kick"){const o=c.createOscillator();o.type="sine";
    o.frequency.setValueAtTime(150,when);o.frequency.exponentialRampToValueAtTime(50,when+0.12);
    g.gain.setValueAtTime(0.9*vel,when);g.gain.exponentialRampToValueAtTime(0.0001,when+0.25);
-   o.connect(g);o.start(when);o.stop(when+0.3);return;}
+   o.connect(g);o.start(when);o.stop(when+0.3);daw.sources.push(o);return;}
  const dur=lane==="hat"?0.05:0.18;
  const buf=c.createBuffer(1,Math.max(1,Math.floor(c.sampleRate*dur)),c.sampleRate);
  const d=buf.getChannelData(0);let seed=22222;
@@ -855,7 +893,7 @@ function drumHit(c,lane,when,vel){const g=c.createGain();g.connect(c.destination
    src.connect(f);node=f;}
  g.gain.setValueAtTime((lane==="hat"?0.35:0.6)*vel,when);
  g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
- node.connect(g);src.start(when);}
+ node.connect(g);src.start(when);daw.sources.push(src);}
 function playSequencer(){const events=FlowDAWSequencer.schedule(seqPattern,{bpm:daw.bpm,swing:seqSwing});
  if(!events.length){log("Sequencer: pattern is empty","warn");return;}
  const c=ctx();c.resume();
@@ -863,6 +901,26 @@ function playSequencer(){const events=FlowDAWSequencer.schedule(seqPattern,{bpm:
  const t0=c.currentTime+0.06;
  events.forEach(ev=>drumHit(c,ev.lane,t0+ev.time,ev.velocity));
  log("Sequencer playing "+events.length+" hits at "+daw.bpm+" BPM, swing "+Math.round(seqSwing*100)+"%","ok");}
+function hasLoopContent(){return roll.list().length>0||
+ FlowDAWSequencer.LANES.some(l=>seqPattern.steps(l).some(s=>s.on));}
+function scheduleLoopLocked(t0){
+ const c=ctx(),spb=TransportMath.secPerBeat(daw.bpm),barSec=4*spb,proj=dawProjSec();
+ let count=0;
+ const notes=roll.list();
+ TransportMath.loopOffsets(notes.map(n=>n.startBeats*spb),daw.pos,proj,barSec).forEach(ev=>{
+   const n=notes[ev.index],start=t0+ev.whenOffset,dur=Math.max(0.08,n.lengthBeats*spb);
+   const o=c.createOscillator();o.type="triangle";o.frequency.value=FlowDAWPiano.midiFreq(n.pitch);
+   const g=c.createGain();
+   g.gain.setValueAtTime(0.0001,start);
+   g.gain.exponentialRampToValueAtTime(Math.max(0.0002,0.35*FlowDAWPiano.velocityGain(n.velocity)),start+0.01);
+   g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
+   o.connect(g);g.connect(c.destination);o.start(start);o.stop(start+dur+0.05);
+   daw.sources.push(o);count++;});
+ const events=FlowDAWSequencer.schedule(seqPattern,{bpm:daw.bpm,swing:seqSwing});
+ TransportMath.loopOffsets(events.map(e=>e.time),daw.pos,proj,barSec).forEach(ev=>{
+   const e=events[ev.index];drumHit(c,e.lane,t0+ev.whenOffset,e.velocity);count++;});
+ if(count)log("Loop-lock scheduled "+count+" piano/drum events across "+daw.bars+" bars at "+daw.bpm+" BPM","ok");
+ return count;}
 $("seqPlay").addEventListener("click",playSequencer);
 $("seqClear").addEventListener("click",()=>{seqPattern.clear();renderSequencer();log("Sequencer pattern cleared");});
 $("seqEuclid").addEventListener("click",()=>{seqPattern.applyEuclidean("hat",5);renderSequencer();
@@ -1143,10 +1201,11 @@ renderMixer();renderPiano();renderSequencer();
    const L=base.chans[0],R=base.chans[1]||base.chans[0];
    const r=FlowDAWReverb3.render(Float64Array.from(L),Float64Array.from(R),base.sr,
      {earlyLevel:Number($("rvEarly").value)/100,lateLevel:Number($("rvLate").value)/100,
-      subLevel:Number($("rvSub").value)/100,lateDecaySec:Number($("rvDecay").value),dryLevel:1});
+      subLevel:Number($("rvSub").value)/100,lateDecaySec:Number($("rvDecay").value),dryLevel:1,
+      decayRateEq:[0,1,2,3,4,5].map(i=>Number(($("decayEq"+i)||{}).value)||1)});
    setOut([r.left,r.right],base.sr,"Tri-engine reverb");
    $("rvState").textContent="Applied: early "+$("rvEarly").value+" late "+$("rvLate").value+
-     " sub "+$("rvSub").value+" decay "+$("rvDecay").value+"s peak "+r.peak.toFixed(3)+" latency "+r.latencySamples+" samples";
+     " sub "+$("rvSub").value+" decay "+$("rvDecay").value+"s decayEQ ["+r.options.decayRateEq.join(",")+"] peak "+r.peak.toFixed(3)+" latency "+r.latencySamples+" samples";
    log("Tri-engine reverb applied peak "+r.peak.toFixed(3),"ok");
  }));
  let grabEq=null;
@@ -1325,6 +1384,49 @@ renderMixer();renderPiano();renderSequencer();
  }));
  if($("albumClear"))$("albumClear").addEventListener("click",safe("album",()=>{
    albumTracks=[];$("albumOut").textContent="";$("albumState").textContent="Album empty";log("Album cleared","ok");
+ }));
+
+ /* Pass 4: Width, Vocal Assistant, Decay Rate EQ reset */
+ if($("decayFlat"))$("decayFlat").addEventListener("click",safe("decay",()=>{
+   [0,1,2,3,4,5].forEach(i=>{if($("decayEq"+i))$("decayEq"+i).value="1";});
+   log("Decay Rate EQ reset flat (bit-identical pin)","ok");}));
+ if($("widthApply"))$("widthApply").addEventListener("click",safe("width",()=>{
+   if(typeof FlowDAWWidth==="undefined")throw new Error("width module missing");
+   const base=baseChans();if(!base){$("widthState").textContent="Load audio first";return;}
+   const L=base.chans[0],R=base.chans[1]||base.chans[0];
+   const mid=Float32Array.from(L,(v,i)=>(v+R[i])/2);
+   const amt=Number($("widthAmt").value)/100,cents=Number($("widthCents").value);
+   let r=FlowDAWWidth.microDetune(mid,base.sr,{amount:amt,cents:cents});
+   const shim=Number($("widthShimmer").value)/100;
+   if(shim>0){const sL=FlowDAWWidth.shimmer(r.left,base.sr,{amount:shim});
+     const sR=FlowDAWWidth.shimmer(r.right,base.sr,{amount:shim});
+     r={left:sL.left,right:sR.right,latencySamples:r.latencySamples+sL.latencySamples};}
+   const m=FlowDAWWidth.measure(r.left,r.right);
+   setOut([r.left,r.right],base.sr,"Width");
+   $("widthState").textContent="Applied amount "+$("widthAmt").value+"% cents "+cents+
+     " shimmer "+$("widthShimmer").value+"% · measured correlation "+m.correlation.toFixed(3)+
+     " mono RMS "+m.monoRms.toFixed(3)+" side RMS "+m.sideRms.toFixed(3)+
+     " latency "+r.latencySamples+" samples";
+   log("Width applied corr "+m.correlation.toFixed(3)+" mono "+m.monoRms.toFixed(3)+" side "+m.sideRms.toFixed(3),"ok");
+ }));
+ if($("vocalStyle"))$("vocalStyle").addEventListener("change",safe("vocal",()=>{
+   if(typeof FlowDAWVocal==="undefined")return;
+   const c=FlowDAWVocal.buildChain($("vocalStyle").value);
+   $("vocalThr").value=String(c.thresholdDb);$("vocalRatio").value=String(c.ratio);
+   $("vocalPresence").value=String(c.presenceDb);$("vocalMakeup").value=String(c.makeupDb);
+   $("vocalState").textContent=c.style+" chain: "+c.steps.join(" -> ")+" (editable)";
+ }));
+ if($("vocalApply"))$("vocalApply").addEventListener("click",safe("vocal",()=>{
+   if(typeof FlowDAWVocal==="undefined")throw new Error("vocal module missing");
+   const base=baseChans();if(!base){$("vocalState").textContent="Load audio first";return;}
+   const r=FlowDAWVocal.apply(base.chans.map(c=>Float64Array.from(c)),base.sr,$("vocalStyle").value,
+     {thresholdDb:Number($("vocalThr").value),ratio:Number($("vocalRatio").value),
+      presenceDb:Number($("vocalPresence").value),makeupDb:Number($("vocalMakeup").value)});
+   setOut(r.channels,base.sr,"Vocal Assistant "+r.chain.style);
+   $("vocalState").textContent="Applied "+r.chain.style+": "+r.chain.steps.join(" -> ")+
+     " · measured GR max "+r.stats.grMaxDb.toFixed(1)+" dB peak "+r.stats.peakIn.toFixed(3)+
+     " -> "+r.stats.peakOut.toFixed(3);
+   log("Vocal Assistant "+r.chain.style+" GRmax "+r.stats.grMaxDb.toFixed(1)+"dB","ok");
  }));
 
 })();

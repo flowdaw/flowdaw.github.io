@@ -98,6 +98,78 @@
     return { left: out, right: Float64Array.from(out), decaySec: dec };
   }
 
+  // Decay Rate EQ: 6 bands (centres below), RT60 multiplier 0.25-4x
+  // per band, applied as band-decay shaping of the late FDN tail:
+  // STFT per-bin decay envelope (log-freq interpolated multipliers),
+  // each band scaled by exp(-6.907755*t*(1/(RT60*mult)-1/RT60)),
+  // relative gain capped to [0.0001, 256] (+48 dB)
+  // (cap = honest limit: sustained input can swell toward cap; use on tails).
+  // Flat/absent multipliers skip shaping entirely: bit-identical pin.
+  var DECAY_BANDS_HZ = [125, 250, 500, 1000, 2000, 4000];
+  var DECAY_EDGES_HZ = [177, 354, 707, 1414, 2828];
+  function sanitizeDecayRateEq(v) {
+    var out = [1, 1, 1, 1, 1, 1];
+    if (Array.isArray(v)) for (var i = 0; i < 6; i++) {
+      var m = v[i]; out[i] = (typeof m === "number" && isFinite(m)) ? clamp(m, 0.25, 4) : 1;
+    }
+    return out;
+  }
+  // STFT band-decay shaping: per-bin gain g(f,t) with log-frequency
+  // interpolation of band multipliers, Hann 4096 / hop 1024 OLA.
+  // Spectral decay at each frequency follows its band multiplier
+  // directly; no crossover phase smear. Offline only.
+  function fft(re, im, invert) {
+    var n = re.length;
+    for (var i = 1, j = 0; i < n; i++) { var bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) { var tr = re[i]; re[i] = re[j]; re[j] = tr; var ti = im[i]; im[i] = im[j]; im[j] = ti; } }
+    for (var len = 2; len <= n; len <<= 1) {
+      var ang = 2 * Math.PI / len * (invert ? 1 : -1);
+      var wr = Math.cos(ang), wi = Math.sin(ang);
+      for (var i2 = 0; i2 < n; i2 += len) { var cwr = 1, cwi = 0;
+        for (var k = 0; k < len / 2; k++) {
+          var ur = re[i2 + k], ui = im[i2 + k];
+          var vr = re[i2 + k + len / 2] * cwr - im[i2 + k + len / 2] * cwi;
+          var vi = re[i2 + k + len / 2] * cwi + im[i2 + k + len / 2] * cwr;
+          re[i2 + k] = ur + vr; im[i2 + k] = ui + vi;
+          re[i2 + k + len / 2] = ur - vr; im[i2 + k + len / 2] = ui - vi;
+          var nwr = cwr * wr - cwi * wi; cwi = cwr * wi + cwi * wr; cwr = nwr;
+        } } }
+    if (invert) for (var q = 0; q < n; q++) { re[q] /= n; im[q] /= n; }
+  }
+  function multAt(f, mults) {
+    if (f <= DECAY_BANDS_HZ[0]) return mults[0];
+    for (var b = 1; b < 6; b++) if (f <= DECAY_BANDS_HZ[b]) {
+      // plateau within +-1/3 octave of each centre, log transition between
+      var t = clamp((Math.log(f / DECAY_BANDS_HZ[b - 1]) / Math.log(2) - 1 / 3) * 3, 0, 1);
+      return Math.exp((1 - t) * Math.log(mults[b - 1]) + t * Math.log(mults[b]));
+    }
+    return mults[5];
+  }
+  function decayShape(x, sr, rt60, mults) {
+    var N = 4096, H = 1024, out = new Float64Array(x.length), norm = new Float64Array(x.length);
+    var win = new Float64Array(N);
+    for (var i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+    var gains = new Float64Array(N / 2 + 1);
+    for (var start = -N + H; start < x.length; start += H) {
+      var tSec = Math.max(0, start + N / 2) / sr;
+      for (var bin = 0; bin <= N / 2; bin++) {
+        var m = multAt(bin * sr / N, mults);
+        gains[bin] = m === 1 ? 1 : clamp(Math.exp(-6.907755 * tSec * (1 / (rt60 * m) - 1 / rt60)), 0.0001, 256);
+      }
+      var re = new Float64Array(N), im = new Float64Array(N);
+      for (var j = 0; j < N; j++) { var idx = start + j;
+        re[j] = (idx >= 0 && idx < x.length ? x[idx] : 0) * win[j]; }
+      fft(re, im, false);
+      for (var b2 = 0; b2 <= N / 2; b2++) { re[b2] *= gains[b2]; im[b2] *= gains[b2];
+        if (b2 > 0 && b2 < N / 2) { re[N - b2] *= gains[b2]; im[N - b2] *= gains[b2]; } }
+      fft(re, im, true);
+      for (var j2 = 0; j2 < N; j2++) { var idx2 = start + j2;
+        if (idx2 >= 0 && idx2 < x.length) { out[idx2] += re[j2] * win[j2]; norm[idx2] += win[j2] * win[j2]; } }
+    }
+    for (var q = 0; q < x.length; q++) out[q] = norm[q] > 1e-9 ? out[q] / norm[q] : 0;
+    return out;
+  }
   function render(left, right, sampleRate, options) {
     var o = options || {}, sr = clamp(fin(sampleRate, 48000), 8000, 192000);
     var L = sanitize(left), R = sanitize(right || left);
@@ -112,7 +184,8 @@
       preDelayMs: clamp(fin(o.preDelayMs, 18), 0, 500),
       damping: clamp(fin(o.damping, 0.35), 0, 0.95),
       dryLevel: clamp(fin(o.dryLevel, 1), 0, 2),
-      seed: (typeof o.seed === "number" && isFinite(o.seed)) ? (o.seed >>> 0) : 12345
+      seed: (typeof o.seed === "number" && isFinite(o.seed)) ? (o.seed >>> 0) : 12345,
+      decayRateEq: sanitizeDecayRateEq(o.decayRateEq)
     };
     var xL = L.data.slice(0, n), xR = R.data.slice(0, n);
     var pre = Math.round(opts.preDelayMs * sr / 1000);
@@ -121,6 +194,10 @@
     var earlyL = scale(earlyEngine(inL, sr, opts, rand), opts.earlyLevel);
     var earlyR = scale(earlyEngine(inR, sr, opts, rand), opts.earlyLevel);
     var late = lateEngine(inL, inR, sr, opts, rand);
+    if (opts.decayRateEq.some(function (m) { return m !== 1; })) {
+      late = { left: decayShape(late.left, sr, clamp(opts.lateDecaySec, 0.1, 30), opts.decayRateEq),
+               right: decayShape(late.right, sr, clamp(opts.lateDecaySec, 0.1, 30), opts.decayRateEq) };
+    }
     var lateL = scale(late.left, opts.lateLevel), lateR = scale(late.right, opts.lateLevel);
     var sub = subEngine(inL, inR, sr, opts, rand);
     var subL = scale(sub.left, opts.subLevel), subR = scale(sub.right, opts.subLevel);
@@ -137,5 +214,6 @@
       sub: { left: subL, right: subR },
       latencySamples: pre, peak: peak, sanitized: L.bad + R.bad, options: opts, version: VERSION };
   }
-  return { VERSION: VERSION, render: render, _allpass: allpass };
+  return { VERSION: VERSION, render: render, _allpass: allpass,
+    DECAY_BANDS_HZ: DECAY_BANDS_HZ, sanitizeDecayRateEq: sanitizeDecayRateEq };
 });

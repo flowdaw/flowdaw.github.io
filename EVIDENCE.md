@@ -267,3 +267,153 @@ simple real studio module and wired (not labelled not-built anymore).
   read-back after Pages lag (2 stale reads caught): index 87,258 B
   sha256 `c68501a3…e1` cmp IDENTICAL; studio/spectral/repair
   module URLs 200 cmp IDENTICAL.
+
+## 2026-12-17 ~01:45 CET — Godmode skills reference distilled + DAG planner
+
+Claim: Manager `godmode-skills-reference.md` (25,684 B, 562 lines,
+sha256 `ad4290f6…f9f3`, secrets scan clean) distilled delta-only in
+`FLOWDAW-GODMODE-REFERENCE.md` (7,994 B, sha256 `5423999c…f24af`;
+corrections: schema != WAM compliance, worklet YIN on audio thread
+262k mult/hop, Chebyshev unit-sine/DC/aliasing, Hilbert mono is
+algebra not measurement, .fmx placeholder base64 + untyped
+heuristics, SafeBoot sketch import-hoisting bug, licences checked,
+nothing copied) and genuine DAG slice implemented.
+
+### Anchors
+- `flowdaw-dag.js` 6,415 B sha256 `e1fe9d10…fc7a1b`;
+  `tests/test_dag.mjs` 3,545 B sha256 `c4418661…684c6a1`.
+- Oracle RED first (module missing, exit 1) -> GREEN **21/21,
+  exit 0**: diamond topo/layers, determinism, no mutation,
+  critical-path latency 111, cycle/self/duplicate/unknown/
+  duplicate-input/NaN/negative-latency/cap fail-closed, 50-chain.
+- Zero other-project references: `grep -ci` = 0 in all 3 new files.
+- Reproduce: `node tests/test_dag.mjs`
+
+### Honest reds
+- Pure planner only: not wired into index.html, renders no audio,
+  WAM host/export not built. Chebyshev/Hilbert/YIN/CMA-ES queued.
+- Push + live read-back recorded in follow-up if pushed; until
+  then live UNVERIFIED. Music/email/Drive untouched.
+- Follow-up: pushed `9f25b8adb39e6d6b4f7b05c47e23b05d8a2ffe22`
+  (3 new files only; shared EVIDENCE.md not pushed to avoid
+  concurrent-writer divergence) + docs copy
+  `2f2d07bfac02d482ebce2a4c10788a389ce921c1`. Live read-back:
+  `https://flowdaw.github.io/flowdaw-dag.js` 200, 6,415 B,
+  sha256 `e1fe9d10…fc7a1b`, cmp IDENTICAL after Pages lag.
+  Root .md files 404 on Pages (docs/ is served root; same for
+  FLOWDAW-VALIDATION.md/EVIDENCE.md) — doc verified via GitHub
+  get_file_contents at commit 9f25b8ad instead.
+
+## 2026-12-17 ~02:05 CET — P1 Density + Learn/Blender + Album + DAG wiring (web-7)
+
+Claim: three P1 modules built oracle-first and wired with the DAG
+planner into index section 10 SafeBoot real controls. Index claimed
+only after live==local check (87,258 B sha256 c68501a3…e1 cmp
+IDENTICAL, rechecked before edit; remote head 2f2d07bf unchanged
+pre-push). Clean-room product-native names, zero other-project refs.
+
+### Anchors
+- `flowdaw-density.js` 4,194 B sha256 `e5fcd494…e5eb`;
+  `flowdaw-learn.js` 8,398 B sha256 `e0000de2…dd80`;
+  `flowdaw-album.js` 3,063 B sha256 `c5c2052a…4138`; docs copies cmp
+  identical. Doc `FLOWDAW-P1-DENSITY-LEARN-ALBUM.md`.
+- Oracle RED first (modules missing, exit 1) ->
+  `node tests/test_p1_density_learn_album.mjs` **31/31 PASS exit 0**:
+  density RMS gain console +3.14 / tube +2.18 / tape +2.32 dB at peak
+  delta 0.00 dB, amount0/silence exact, 3rd harmonic 0.074, hostile
+  finite; learn blend exact midpoint + 3:1, applyEq +6.00 dB at fc,
+  silence profile null; album 12 tracks spread 7.70 -> 0.00 dB,
+  ceiling cap exact, inverse gain reversible. One oracle fixture
+  correction (true-peak headroom), code unchanged, noted in doc.
+- Neighbour `node tests/test_dag.mjs` 21/21 exit 0.
+- `index.html`+`docs/index.html` 96,171 B sha256 `5ae79f6f…d7c70`,
+  21 module script tags, web-7.
+- `node tests/test_web.mjs` exit 0, **105 PASS, TOTAL FAILs=0**
+  (first run 1 FAIL: DAG nodes missing params object — wiring fixed
+  to params:{latencySamples}, rerun green). In-suite measured: DAG
+  order source->density->learnEq->spectral->albumGain->out, critical
+  latency 1024; density console 70 RMS gain +1.25 dB peak delta
+  0.00 dB; learn ref crest 7.3 corr 0.99 vocal-band -0.6 dB; album
+  track -14.38 LUFS TP -10.71, report spread 0.00->0.00 capped 0.
+- Zero other-project references: `grep -ci` = 0 index/modules/tests/doc.
+- Reproduce: `node tests/test_p1_density_learn_album.mjs && node tests/test_web.mjs`
+
+### Honest reds
+- Density makeup is offline peak-matching; no perceived-loudness claim
+  beyond measured RMS/peak; real-time version owed.
+- Learn dynamics/width are editable chain data, not rendered (labelled
+  in UI); only EQ renders. Refs learned from loaded audio only.
+- Album is a reversible-gain report; applying gains/montage playback
+  owed. DAG planner renders no audio (labelled).
+- Audible playback UNVERIFIED here; Manager PC retest deciding proof.
+- Push commit + live read-back: follow-up entry after Pages lag.
+
+### Follow-up 2026-12-17 03:19 CET — web-7 push approval re-run
+- Tests re-verified before push: P1 oracle 31/31 exit 0;
+  `node tests/test_web.mjs` 105 PASS, TOTAL FAILs=0, exit 0.
+- First push attempt interrupted by service restart; remote head
+  checked unchanged (2f2d07bf) and live still web-6 87,258 B before
+  retry — no double-push.
+- Pushed commit `ef318e0d4bdfe372e7f117883f1817728a1d5d13`
+  (11 paths: index+docs index, density/learn/album root+docs,
+  FLOWDAW-P1 doc, P1 oracle, test_web). Approval approved.
+- Live read-back after Pages lag (2 stale 87,258 B reads):
+  https://flowdaw.github.io/ 200, 96,171 B, sha256
+  5ae79f6f8c0c43acb4ee2302688e3f6d5d98c5478137efb3eb25a67f232d7c70,
+  cmp IDENTICAL to local index.html. Modules density/learn/album
+  live 200 cmp IDENTICAL (see agent report).
+- Sync record appended. This evidence follow-up is local only,
+  not yet pushed. Audible playback UNVERIFIED; Manager PC retest.
+
+## 2026-12-17 03:32 CET — web-8 Width wire + Vocal Assistant + Decay Rate EQ + loop-lock
+
+Claim: index claimed after live==local check (live https://flowdaw.github.io/
+200, 96,171 B, sha256 5ae79f6f…d7c70, cmp IDENTICAL; remote head
+ef318e0d4bdfe372e7f117883f1817728a1d5d13; live flowdaw-width.js 404 —
+width was built/verified locally, never pushed, no double-push).
+All four slices in one web-8 push; clean-room, zero other-project
+references (grep -ci = 0 in all pushed files).
+
+### Anchors
+- (a) Width wired section 11 SafeBoot: Amount/Cents/Shimmer, measured
+  correlation/mono/side shown, mono-mid input labelled. Module unchanged
+  4,957 B sha256 0a27717e…8f6f, docs copy identical.
+  `node tests/test_width.mjs` 21/21 exit 0.
+- (b) Vocal Assistant `flowdaw-vocal.js` 6,550 B sha256 de91b2c5…ae78ae,
+  docs copy identical; sung/rapped/spoken 1-click editable chain
+  (HP/presence/compressor/makeup/soft ceiling), section 11 controls.
+- (c) Decay Rate EQ in `flowdaw-reverb3.js` 12,131 B sha256 79be642c…635,
+  docs copy identical; 6 bands 125–4k Hz, 0.25–4x, section 7 numeric
+  inputs + Reset flat. Method corrected in FLOWDAW-DECAY-RATE-EQ.md
+  (STFT per-bin decay envelope; crossover phase-smear measured/rejected).
+- (d) Piano/sequencer transport loop-lock: TransportMath.loopOffsets
+  pure math + scheduleLoopLocked every bar aligned to playhead, Loop
+  repeats, pause/stop/seek stops scheduled piano/drum nodes (tracked
+  in daw.sources), loop-lock checkbox in transport, Play allowed
+  without clip when loop-lock content exists.
+- Oracle RED first (vocal module missing, exit 1) ->
+  `node tests/test_vocal_decay.mjs` **24/24 PASS exit 0**: phrase DR
+  10.63 -> 5.26/4.32/5.40, GRmax 9.2/8.9/12.8 dB, peaks <=0.890;
+  decay flat bit-identical, 500 Hz x2 RT60 ratio 1.99, x0.5 ratio 0.58
+  (flat 1.20 s, Schroeder -5..-35 dB, Q5 BP x2), hostile clamped,
+  silence exact, deterministic. Corrections recorded in docs
+  (crest metric, peak-detector pumping, tanh saturation, crossover).
+- Neighbours: reverb3 16/16, piano 107/107, sequencer 73/73, width 21/21.
+- `index.html`+`docs/index.html` 104,942 B sha256 a39a20fc…fb91, 23 modules.
+- `node tests/test_web.mjs` exit 0, **115 PASS, TOTAL FAILs=0** (171 s on
+  this VM; in-suite: width corr -0.007 mono 0.076 side 0.076, vocal
+  rapped GRmax 0.6 dB on demo, decayEQ [1,1,2,1,1,1] applied,
+  loop-lock scheduled 120 events/8 bars, pause stops sources).
+- Reproduce: `node tests/test_vocal_decay.mjs && node tests/test_web.mjs`
+
+### Honest reds
+- Stage 6 no-op, Stage 7 hard ceiling (not true-peak), clip audio not
+  in project JSON, Windows CI 403 Workflows permission — unchanged.
+- Width/vocal/decay are offline renders, not real-time inserts; decay
+  shaping is post-tail STFT, sustained input can swell toward +48 dB
+  relative-gain cap; vocal has no pitch correction/de-esser/gate;
+  decay curve-drag editor queued (numeric inputs shipped).
+- Loop-lock schedules ahead per transport pass; tempo change reschedules
+  (existing dawSchedule path), sample-accurate lookahead scheduler owed.
+- Audible playback UNVERIFIED here; Manager PC retest deciding proof.
+- Push commit + live read-back: follow-up entry after Pages lag.

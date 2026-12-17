@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : id === "specMode" ? "transparent" : id === "specThr" ? "-9" : id === "specDrive" ? "6" : id === "rvEarly" ? "50" : id === "rvLate" ? "60" : id === "rvSub" ? "40" : id === "rvDecay" ? "2.2" : id === "grabGain" ? "-4" : id === "repairIntensity" ? "medium" : id === "modalFreq" ? "220" : id === "fxCutoff" ? "8000" : id === "fxDrive" ? "2" : id === "fxDelay" ? "180" : id === "fxMix" ? "25" : id === "editStart" ? "0" : id === "editEnd" ? "100" : id === "editFade" ? "5" : id === "densityAmt" ? "70" : id === "densityVoicing" ? "console" : id === "learnAmt" ? "100" : id === "albumTarget" ? "-14" : id === "widthAmt" ? "100" : id === "widthCents" ? "12" : id === "widthShimmer" ? "25" : id === "vocalStyle" ? "sung" : id === "vocalThr" ? "-18" : id === "vocalRatio" ? "3" : id === "vocalPresence" ? "3" : id === "vocalMakeup" ? "3" : id.startsWith("decayEq") ? "1" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
@@ -240,15 +240,19 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
   els.dawBpm.value = "60"; els.dawBpm._handlers.change({ target: els.dawBpm });
   check("S1 bpm change 60 project 32s", api.daw.bpm === 60 && api.TransportMath.projectSec(api.daw.bars, api.daw.bpm) === 32);
   els.dawBpm.value = "120"; els.dawBpm._handlers.change({ target: els.dawBpm });
+  // Loop-lock math: 1 event/bar at 0.5s, pos 3s (bar2), proj 16s, bar 2s
+  const lo = api.TransportMath.loopOffsets([0.5], 3, 16, 2);
+  check("loop-lock offsets aligned every bar", lo.length === 6 && lo[0].absTime === 4.5 && lo[0].whenOffset === 1.5 && lo[5].absTime === 14.5, JSON.stringify(lo.map(x=>x.absTime)));
+  check("loop-lock empty/hostile safe", api.TransportMath.loopOffsets([], 0, 16, 2).length === 0 && api.TransportMath.loopOffsets([0], 0, 16, 0).length === 0);
 }
 
 {
   // Module wiring: script tags present, globals loaded, UI rendered
-  check("modules wired via script tags", moduleSrcs.length === 21 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js"), moduleSrcs.join(","));
+  check("modules wired via script tags", moduleSrcs.length === 23 && moduleSrcs.includes("flowdaw-studio.js") && moduleSrcs.includes("flowdaw-dag.js") && moduleSrcs.includes("flowdaw-density.js") && moduleSrcs.includes("flowdaw-learn.js") && moduleSrcs.includes("flowdaw-album.js") && moduleSrcs.includes("flowdaw-width.js") && moduleSrcs.includes("flowdaw-vocal.js"), moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
     sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
     sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
-    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum));
+    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc && sandbox.FlowDAWDag && sandbox.FlowDAWDensity && sandbox.FlowDAWLearn && sandbox.FlowDAWAlbum && sandbox.FlowDAWWidth && sandbox.FlowDAWVocal));
   check("safeboot status line rendered", /SafeBoot/.test(els.safeBootStatus.textContent),
     els.safeBootStatus.textContent);
   check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
@@ -395,6 +399,26 @@ check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &
     /Album montage/.test(els.albumOut.textContent), els.albumState.textContent);
   check("pass3 section labels honest", html.includes("10 · DAG planner") && html.includes("planner only") &&
     html.includes("RMS, not LUFS") === false || html.includes("Density is circuit-style"));
+  // Pass 4 wiring: Width, Vocal Assistant, Decay Rate EQ, loop-lock
+  await els.demo._handlers.click();
+  await els.widthApply._handlers.click();
+  check("width applied measured corr/mono/side shown", /Applied amount 100% cents 12 shimmer 25%/.test(els.widthState.textContent) && /correlation -?\d/.test(els.widthState.textContent), els.widthState.textContent);
+  els.vocalStyle.value = "rapped"; await els.vocalStyle._handlers.change({ target: els.vocalStyle });
+  check("vocal style loads editable preset", els.vocalThr.value === "-16" && /rapped chain:/.test(els.vocalState.textContent), els.vocalState.textContent);
+  await els.vocalApply._handlers.click();
+  check("vocal applied GR measured shown", /Applied rapped:/.test(els.vocalState.textContent) && /GR max \d/.test(els.vocalState.textContent), els.vocalState.textContent);
+  els.decayEq2.value = "2"; await els.rvApply._handlers.click();
+  check("decay rate EQ multipliers applied", /decayEQ \[1,1,2,1,1,1\]/.test(els.rvState.textContent), els.rvState.textContent);
+  await els.decayFlat._handlers.click();
+  check("decay reset flat", els.decayEq2.value === "1");
+  check("pass4 section labels honest", html.includes("11 \u00b7 Width") && html.includes("Decay Rate EQ") && html.includes("loop-lock"));
+  // Loop-lock integration: transport play schedules piano+drums every bar
+  els.loopLock.checked = true; els.loopLock._handlers.change({ target: els.loopLock });
+  const srcBefore = api.ctx().sources.length;
+  api.dawSeek(0); api.dawPlay();
+  check("loop-lock schedules across bars", api.daw.loopScheduled > 40 && api.ctx().sources.length > srcBefore + 20, "scheduled " + api.daw.loopScheduled);
+  api.dawPause();
+  check("loop-lock pause stops scheduled sources", api.daw.sources.length === 0);
   // Export gate: processed demo must pass gate log or block-then-override
   els.gain.value = "-0.25"; els.drive.value = "1.25";
   await els.process._handlers.click();
