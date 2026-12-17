@@ -183,3 +183,12 @@ FX inserts, waveform trim/edit have no module — labelled not built.
   latency compensation beyond module residual() integer delay = 0 here.
 - Audible playback UNVERIFIED here; Manager PC retest deciding.
 - Live read-back in follow-up; until then "live" UNVERIFIED.
+
+### Follow-up 2026-12-17 ~01:28 CET — pushed + live read-back
+- Pushed commit `e6dab8059fccca14d1c95cc60b65153f2994337d` (6 paths).
+- Live https://flowdaw.github.io/ after Pages lag (~45 s): 70,584 B
+  sha256 `cf95a9b5…9fe5`, `cmp` vs local IDENTICAL.
+- Module URLs all HTTP 200 + cmp IDENTICAL: finish 11,248 B,
+  health 2,800 B, translation 5,816 B, codec 24,010 B,
+  listen 1,517 B, osc 13,177 B, validation 21,615 B.
+- Manager PC retest remains deciding proof for audible playback.
