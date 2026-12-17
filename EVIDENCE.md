@@ -855,3 +855,11 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   (approval_expired), action NOT performed, not retried. Local slice
   ready: index/docs 157,807B sha256 c63ac2ea..., oracle 32/32.
   Live still 156,724B pre-fix. Needs Manager approval re-run.
+
+## 2026-12-17 17:40-17:45 CET — Pro DAW functions + own design language (web-14, local, NOT pushed)
+- Manager: "flowdaw has too simple daw functions and graphics" + correction: DAW-first own identity, no borrowed workstation layout/palette/naming; mix assist subordinate below arrangement.
+- Added/wired: section markers (ruler flags + seek chips), metronome (bar-accent clicks scheduled in transport), tap tempo, clip inspector (gain dB + fade in/out, envelope applied in playback AND mixdown export), volume automation lane (click points, interp, playback+export), undo/redo (buttons + Ctrl+Z/Y, 50-state), localStorage autosave + restore/clear with honest no-clip-audio labelling, track colours (cycle, headers/clips/mixer), measured clip peak dBFS in header+strip, timeline zoom, snap-to-beat toggle, piano note velocity, black-key piano shading.
+- Design: matte warm-charcoal studio desk, amber/teal palette, flat squared panels, serif wordmark + mono/uppercase section labels; arrangement first, dashed subordinate Mix assist section after DAW.
+- Oracle tests/test_pro_daw.mjs RED 7/60 -> GREEN 85/85 (envelope/automation/tap/metronome/marker/peak math measured, DAW-first order + palette asserted).
+- Neighbours: controls audit 32/32, auto-optimal 20/20, mixer 83/83, piano 107/107, sequencer 73/73, project 79/79, browser-defects 9/9. Inline scripts syntax OK.
+- index.html = docs/index.html 181,853 B sha256 06cc7e5410d8b003ab643be227ec2cc7fdb4ab437e340c9faf9fbd45e409c087. Backup ../backup-pre-pro-daw-20261217.html (157,807 B c63ac2ea...). NOT pushed; batch push later one card. Manager PC/browser retest still the audible/visual gate.
