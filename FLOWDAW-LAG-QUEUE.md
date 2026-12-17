@@ -110,3 +110,21 @@ VM under parallel load; absolute numbers inflated, ratios are the signal.
   deciding (long file, Play translation: page responsive, Cancel in
   section 12 discards, incl. first job of session). Width measure
   still sync (labelled).
+
+## Width measure worker queue (2026-12-17 20:24 CET, lag-queue red closed)
+- Before: FlowDAWWidth.measure(r.left,r.right) ran synchronously on the
+  main thread after the worker width/shimmer renders (whole file).
+- Fix: worker job widthMeasure=FlowDAWWidth.measure (module already
+  loaded, count stays 21), handler awaits it inside the apply lock via
+  runJob, identical sync call only in labelled fallback map. Cancel/
+  failure throws before setOut: output unchanged, no partial/stale.
+- Oracle tests/test_width_worker.mjs RED (job unregistered) -> 20/20:
+  registry/fallback-only direct call, wire pack/unpack measure
+  JSON-identical (sine corr=1, antiphase corr=-1, silence 0, one-sided),
+  inputs unmutated, deterministic, hostile 1e200 finite corr=1.
+  Neighbours width 52/52, preview 52/52 (copy pin updated),
+  worker_queue 79/79, groove 46/46, lag 41/41. Verifier PASS fix-no-code
+  + own hostile probe 8/8 (fallback identical+labelled, bad channels
+  reject setOutCalls=0, pre-cancelled fallback never runs).
+- Reds: browser no-freeze UNVERIFIED, Manager PC retest deciding
+  (long-file Width Apply responsive, Cancel discards).

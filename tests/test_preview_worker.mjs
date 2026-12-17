@@ -43,7 +43,7 @@ ok(lockLine.includes('"transPlay"') && lockLine.includes('"oscPlay"'),
 ok(idx.includes('translationStale'), 'translation stale-source identity guard present');
 ok(!idx.includes('translation/osc previews remain main-thread'),
   'stale main-thread copy removed');
-ok(idx.includes('translation/osc previews also queue in the worker'),
+ok(idx.includes('translation/osc previews and width measure also queue in the worker'),
   'honest worker copy present');
 ok(idx === docsIdx, 'root index = docs index byte-identical');
 for (const f of ['flowdaw-worker.js', 'flowdaw-osc.js']) {

@@ -883,3 +883,13 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   osc/docs 13,551 B b5f7353a. Zero cross-project refs in touched files.
 - Reds: push/live read-back below; browser no-freeze UNVERIFIED,
   Manager PC retest deciding.
+
+## Width measure worker + groove web-15 (2026-12-17 20:24 CET)
+- Groove/humanize wiring (web-15, local since 19:14): flowdaw-groove.js
+  20,084 B sha c7b4c8ca docs identical, oracle test_groove_wiring 46/46
+  (identity defaults, measured max offset, project/autosave carry).
+- Width measure moved to worker job widthMeasure (see
+  FLOWDAW-LAG-QUEUE.md): oracle 20/20, verifier PASS + probe 8/8.
+- index/docs 188,255 B sha d01f0fe2; worker/docs 38,020 B sha 88aa91ef.
+  Zero cross-project refs in touched files.
+- Reds: push/live read-back below; Manager PC retest deciding.

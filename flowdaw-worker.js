@@ -791,6 +791,7 @@
         layers: "FlowDAWLayers.separate",             // (ch,opts)
         grab: "FlowDAWGrabEq.applyBands",             // (chans,sr,bands)
         widthShimmer: "FlowDAWWidth.shimmer",         // (ch,sr,opts)
+        widthMeasure: "FlowDAWWidth.measure",         // (L,R)
         learnProfile: "FlowDAWLearn.profile",         // (chans,sr)
         subComp: "FlowDAWSubComp.process",            // (chans,sr,opts)
         airComp: "FlowDAWSubComp.processAir",         // (chans,sr,opts)

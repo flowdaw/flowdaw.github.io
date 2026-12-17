@@ -140,7 +140,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>Your arrangement desk:</b> transport with metronome/tap-tempo, timeline with section markers, 4 colour tracks with clip gain/fades, volume automation lane, undo/redo + autosave, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-14</b>.</p>
+<p class="sub"><b>Your arrangement desk:</b> transport with metronome/tap-tempo, timeline with section markers, 4 colour tracks with clip gain/fades, volume automation lane, undo/redo + autosave, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-15</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -207,12 +207,16 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 <label class="ctl">Note velocity<input id="pianoVel" type="range" min="20" max="127" step="1" value="100"></label><span class="small" id="pianoState" aria-live="polite"></span></div>
 <div class="gridwrap"><div id="pianoGrid" role="group" aria-label="Piano roll grid"></div></div>
 <h3>Step sequencer</h3>
-<p class="small">Kick, snare, hat, clap — 16 steps, click to toggle. Play runs one bar at the transport tempo with swing. With loop-lock on, transport Play schedules the pattern at every bar, aligned to the playhead.</p>
+<p class="small">Kick, snare, hat, clap — 16 steps, click to toggle. Play runs one bar at the transport tempo with swing, plus optional groove/humanize (16-step laid-back timing + accent template, seeded jitter; 0% / seed 0 = exact identity, overflow rejects the whole pattern with the reason shown — never clamped). With loop-lock on, transport Play schedules the pattern at every bar, aligned to the playhead.</p>
 <div class="row"><button id="seqPlay" type="button">▶ Play pattern</button>
 <button id="seqEuclid" type="button">Euclidean hats</button>
 <button id="seqClear" type="button">Clear pattern</button>
 <label class="ctl">Swing <span id="swingVal">0%</span><input id="swing" type="range" min="0" max="1" step="0.05" value="0"></label>
 <span class="small" id="seqState" aria-live="polite"></span></div>
+<div class="row"><label class="ctl">Groove <span id="grooveVal">0%</span><input id="grooveAmt" type="range" min="0" max="1" step="0.05" value="0"></label>
+<label class="ctl">Humanize <span id="humanizeVal">0%</span><input id="humanizeAmt" type="range" min="0" max="1" step="0.05" value="0"></label>
+<label class="ctl">Seed (0=off)<input id="grooveSeed" type="number" min="0" max="999999" step="1" value="0" style="width:6em"></label>
+<span class="small" id="grooveState" aria-live="polite">Groove/humanize off (identity)</span></div>
 <div class="gridwrap"><div id="seqGrid" role="group" aria-label="Step sequencer grid"></div></div>
 <h3>Project</h3>
 <p class="small">Save/load tempo, mixer, piano notes and sequencer pattern as validated JSON (schema v2), with clip audio embedded as base64 Float32 (chunked v2 cap 67,108,864 samples total, about 11.7 min stereo at 48 kHz, memory warning embedded; over-cap saves fall back to no-audio JSON and say so in the log — never silently). Legacy projects without embedded audio still load; re-load WAV files for clips flagged audio-absent. Export renders track clips through mixer gain/pan/mute/solo to a 16-bit TPDF WAV.</p>
@@ -455,7 +459,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 
 <section class="card" aria-label="Realtime preview and worker queue">
 <h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
-<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews also queue in the worker.</p>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews and width measure also queue in the worker.</p>
 <div class="row">
 <label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
 <label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
@@ -523,6 +527,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 <script src="flowdaw-mixer.js"></script>
 <script src="flowdaw-piano.js"></script>
 <script src="flowdaw-sequencer.js"></script>
+<script src="flowdaw-groove.js"></script>
 <script src="flowdaw-project.js"></script>
 <script src="flowdaw-validation.js"></script>
 <script src="flowdaw-verify-master.js"></script>
@@ -1290,6 +1295,28 @@ const seqPattern=new FlowDAWSequencer.DrumPattern();
 [4,12].forEach(i=>seqPattern.setStep("snare",i,{on:true}));
 [0,2,4,6,8,10,12,14].forEach(i=>seqPattern.setStep("hat",i,{on:true,velocity:0.55}));
 let seqSwing=0;
+let seqGrooveAmt=0,seqHumanizeAmt=0,seqGrooveSeed=0;
+function groovedSeqEvents(wrapBarSec){
+ const raw=FlowDAWSequencer.schedule(seqPattern,{bpm:daw.bpm,swing:seqSwing});
+ if(!raw.length)return{ok:true,events:raw,identity:true,maxAbsOffsetMs:0};
+ const r=FlowDAWGroove.applyToSchedule(raw,{bpm:daw.bpm,
+  grooveAmount:seqGrooveAmt,humanizeAmount:seqHumanizeAmt,seed:seqGrooveSeed});
+ if(r.ok&&wrapBarSec>0)r.events.forEach(e=>{if(e.time<0)e.time+=wrapBarSec;});
+ return r;}
+function grooveLabel(){return "groove "+Math.round(seqGrooveAmt*100)
+ +"% humanize "+Math.round(seqHumanizeAmt*100)+"% seed "+seqGrooveSeed;}
+function refreshGrooveState(){
+ $("grooveVal").textContent=Math.round(seqGrooveAmt*100)+"%";
+ $("humanizeVal").textContent=Math.round(seqHumanizeAmt*100)+"%";
+ const st=$("grooveState");if(!st)return;
+ if(seqGrooveAmt===0&&(seqGrooveSeed===0||seqHumanizeAmt===0)){
+  st.textContent="Groove/humanize off (identity)";return;}
+ const r=groovedSeqEvents(0);
+ st.textContent=r.ok?("Groove "+Math.round(seqGrooveAmt*100)
+   +"% · humanize "+Math.round(seqHumanizeAmt*100)+"% seed "+seqGrooveSeed
+   +" · max offset "+r.maxAbsOffsetMs.toFixed(1)+" ms measured on current pattern ("
+   +r.events.length+" hits)")
+  :("Groove rejected: "+r.error+" — drums will not play until lowered");}
 function renderSequencer(){const host=$("seqGrid");if(!host||!host.appendChild)return;host.innerHTML="";
  FlowDAWSequencer.LANES.forEach(lane=>{
   const row=document.createElement("div");row.className="gridrow";
@@ -1303,7 +1330,8 @@ function renderSequencer(){const host=$("seqGrid");if(!host||!host.appendChild)r
    row.appendChild(cell);});
   host.appendChild(row);});
  const st=$("seqState");if(st){let n=0;FlowDAWSequencer.LANES.forEach(l=>seqPattern.steps(l).forEach(s=>{if(s.on)n++;}));
-  st.textContent=n+" active steps";}}
+  st.textContent=n+" active steps";}
+ refreshGrooveState();}
 function drumHit(c,lane,when,vel){const g=c.createGain();g.connect(c.destination);
  if(lane==="kick"){const o=c.createOscillator();o.type="sine";
    o.frequency.setValueAtTime(150,when);o.frequency.exponentialRampToValueAtTime(50,when+0.12);
@@ -1321,13 +1349,16 @@ function drumHit(c,lane,when,vel){const g=c.createGain();g.connect(c.destination
  g.gain.setValueAtTime((lane==="hat"?0.35:0.6)*vel,when);
  g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
  node.connect(g);src.start(when);daw.sources.push(src);}
-function playSequencer(){const events=FlowDAWSequencer.schedule(seqPattern,{bpm:daw.bpm,swing:seqSwing});
+function playSequencer(){const gr=groovedSeqEvents(0);
+ if(!gr.ok){log("Sequencer groove rejected: "+gr.error+" — pattern not played, lower groove/humanize","bad");refreshGrooveState();return;}
+ const events=gr.events;
  if(!events.length){log("Sequencer: pattern is empty","warn");return;}
  const c=ctx();c.resume();
  if(!c.createOscillator){log("Sequencer: Web Audio oscillator unavailable","bad");return;}
  const t0=c.currentTime+0.06;
  events.forEach(ev=>drumHit(c,ev.lane,t0+ev.time,ev.velocity));
- log("Sequencer playing "+events.length+" hits at "+daw.bpm+" BPM, swing "+Math.round(seqSwing*100)+"%","ok");}
+ log("Sequencer playing "+events.length+" hits at "+daw.bpm+" BPM, swing "+Math.round(seqSwing*100)+"%"
+  +(gr.identity?"":", "+grooveLabel()+", max offset "+gr.maxAbsOffsetMs.toFixed(1)+" ms"),"ok");}
 function hasLoopContent(){return roll.list().length>0||
  FlowDAWSequencer.LANES.some(l=>seqPattern.steps(l).some(s=>s.on));}
 function scheduleLoopLocked(t0){
@@ -1343,10 +1374,13 @@ function scheduleLoopLocked(t0){
    g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
    o.connect(g);g.connect(c.destination);o.start(start);o.stop(start+dur+0.05);
    daw.sources.push(o);count++;});
- const events=FlowDAWSequencer.schedule(seqPattern,{bpm:daw.bpm,swing:seqSwing});
+ const gr=groovedSeqEvents(barSec);
+ if(!gr.ok)log("Loop-lock groove rejected: "+gr.error+" — drums skipped, lower groove/humanize","bad");
+ const events=gr.ok?gr.events:[];
  TransportMath.loopOffsets(events.map(e=>e.time),daw.pos,proj,barSec).forEach(ev=>{
    const e=events[ev.index];drumHit(c,e.lane,t0+ev.whenOffset,e.velocity);count++;});
- if(count)log("Loop-lock scheduled "+count+" piano/drum events across "+daw.bars+" bars at "+daw.bpm+" BPM","ok");
+ if(count)log("Loop-lock scheduled "+count+" piano/drum events across "+daw.bars+" bars at "+daw.bpm+" BPM"
+  +(gr.ok&&!gr.identity?", "+grooveLabel()+", max offset "+gr.maxAbsOffsetMs.toFixed(1)+" ms":""),"ok");
  return count;}
 $("seqPlay").addEventListener("click",playSequencer);
 $("seqClear").addEventListener("click",()=>{seqPattern.clear();renderSequencer();log("Sequencer pattern cleared");});
@@ -1354,6 +1388,15 @@ $("seqEuclid").addEventListener("click",()=>{seqPattern.applyEuclidean("hat",5);
  log("Sequencer hat = Euclidean 5/16");});
 $("swing").addEventListener("input",e=>{seqSwing=Number(e.target.value)||0;
  $("swingVal").textContent=Math.round(seqSwing*100)+"%";});
+$("grooveAmt").addEventListener("input",e=>{
+ seqGrooveAmt=Math.max(0,Math.min(1,Number(e.target.value)||0));refreshGrooveState();});
+$("humanizeAmt").addEventListener("input",e=>{
+ seqHumanizeAmt=Math.max(0,Math.min(1,Number(e.target.value)||0));refreshGrooveState();});
+$("grooveSeed").addEventListener("input",e=>{
+ seqGrooveSeed=Math.max(0,Math.min(999999,Math.floor(Number(e.target.value)||0)));
+ refreshGrooveState();});
+["grooveAmt","humanizeAmt","grooveSeed"].forEach(id=>
+ $(id).addEventListener("change",()=>dawCommit("groove")));
 
 function laneMask(lane){let m=0;seqPattern.steps(lane).forEach((s,i)=>{if(s.on)m|=1<<i;});return m;}
 function buildProject(){const spb=daw.bpm/60;
@@ -1363,7 +1406,7 @@ function buildProject(){const spb=daw.bpm/60;
    type:"audio",volume:1,
    clips:t.clip?[{name:t.clip.name,start:t.clip.start*spb,duration:t.clip.duration*spb,notes:[]}]:[],
    plugins:i===0?[{name:"flowdaw-sequencer",enabled:true,params:{
-     kick:laneMask("kick"),snare:laneMask("snare"),hat:laneMask("hat"),clap:laneMask("clap"),swing:seqSwing}}]:[],
+     kick:laneMask("kick"),snare:laneMask("snare"),hat:laneMask("hat"),clap:laneMask("clap"),swing:seqSwing,grooveAmt:seqGrooveAmt,humanizeAmt:seqHumanizeAmt,grooveSeed:seqGrooveSeed}}]:[],
    enabled:true})),
   pattern:{name:"Pattern 1",lengthSteps:16,
    steps:seqPattern.steps("kick").map(s=>s.on?1:0),
@@ -1430,7 +1473,13 @@ $("projFile").addEventListener("change",async e=>{
   if(plug){FlowDAWSequencer.LANES.forEach(lane=>{const m=plug.params[lane]||0;
     for(let i=0;i<16;i++)if(m&(1<<i))seqPattern.setStep(lane,i,{on:true});});
    seqSwing=Math.max(0,Math.min(1,plug.params.swing||0));
-   $("swing").value=String(seqSwing);$("swingVal").textContent=Math.round(seqSwing*100)+"%";}
+   $("swing").value=String(seqSwing);$("swingVal").textContent=Math.round(seqSwing*100)+"%";
+   seqGrooveAmt=Math.max(0,Math.min(1,plug.params.grooveAmt||0));
+   seqHumanizeAmt=Math.max(0,Math.min(1,plug.params.humanizeAmt||0));
+   seqGrooveSeed=Math.max(0,Math.min(999999,Math.floor(plug.params.grooveSeed||0)));
+   $("grooveAmt").value=String(seqGrooveAmt);
+   $("humanizeAmt").value=String(seqHumanizeAmt);
+   $("grooveSeed").value=String(seqGrooveSeed);refreshGrooveState();}
   else p.pattern.steps.forEach((v,i)=>{if(v&&i<16)seqPattern.setStep("kick",i,{on:true});});
   dawRenderRuler();dawRenderTracks();renderMixer();renderPiano();renderSequencer();dawApplyGains();
   const audioNote=res.audioPresent
@@ -1513,7 +1562,7 @@ function dawSnapshot(){let piano=[],seq=null,swing=0;
   markers:daw.markers.map(m=>({...m})),automation:daw.automation.map(a=>({...a})),
   tracks:daw.tracks.map(t=>({name:t.name,mute:t.mute,solo:t.solo,arm:t.arm,faderDb:t.faderDb,pan:t.pan,color:t.color,
    clip:t.clip?{start:t.clip.start,gainDb:t.clip.gainDb||0,fadeIn:t.clip.fadeIn||0,fadeOut:t.clip.fadeOut||0}:null})),
-  piano,seq,swing};}
+  piano,seq,swing,grooveAmt:seqGrooveAmt,humanizeAmt:seqHumanizeAmt,grooveSeed:seqGrooveSeed};}
 function dawRestore(s){if(!s)return;
  daw.bpm=TransportMath.clampBpm(s.bpm);daw.bars=s.bars||8;daw.loop=!!s.loop;
  daw.metro=!!s.metro;daw.snap=s.snap!==false;
@@ -1528,7 +1577,13 @@ function dawRestore(s){if(!s)return;
  try{if(s.seq){seqPattern.clear();FlowDAWSequencer.LANES.forEach(lane=>{
    const m=s.seq[lane]||0;for(let i=0;i<16;i++)if(m&(1<<i))seqPattern.setStep(lane,i,{on:true});});
   seqSwing=s.swing||0;$("swing").value=String(seqSwing);
-  $("swingVal").textContent=Math.round(seqSwing*100)+"%";}}catch(e){}
+  $("swingVal").textContent=Math.round(seqSwing*100)+"%";
+  seqGrooveAmt=Math.max(0,Math.min(1,s.grooveAmt||0));
+  seqHumanizeAmt=Math.max(0,Math.min(1,s.humanizeAmt||0));
+  seqGrooveSeed=Math.max(0,Math.min(999999,Math.floor(s.grooveSeed||0)));
+  $("grooveAmt").value=String(seqGrooveAmt);
+  $("humanizeAmt").value=String(seqHumanizeAmt);
+  $("grooveSeed").value=String(seqGrooveSeed);refreshGrooveState();}}catch(e){}
  $("dawBpm").value=String(daw.bpm);$("dawBars").value=String(daw.bars);
  $("snapToggle").checked=daw.snap;
  $("metroToggle").setAttribute("aria-pressed",String(daw.metro));
@@ -1725,7 +1780,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    trackFx:(...a)=>FlowDAWStudio.trackFx(...a),waveformEdit:(...a)=>FlowDAWStudio.waveformEdit(...a),
    density:(...a)=>FlowDAWDensity.process(...a),learnProfile:(...a)=>FlowDAWLearn.profile(...a),
    learnEq:(...a)=>FlowDAWLearn.applyEq(...a),width:(...a)=>FlowDAWWidth.microDetune(...a),
-   widthShimmer:(...a)=>FlowDAWWidth.shimmer(...a),vocal:(...a)=>FlowDAWVocal.apply(...a),
+   widthShimmer:(...a)=>FlowDAWWidth.shimmer(...a),widthMeasure:(...a)=>FlowDAWWidth.measure(...a),vocal:(...a)=>FlowDAWVocal.apply(...a),
    subComp:(...a)=>FlowDAWSubComp.process(...a),airComp:(...a)=>FlowDAWSubComp.processAir(...a),
    sidechain:(...a)=>FlowDAWSidechainEq.process(...a),autoOptimal:(...a)=>FlowDAWAutoOptimal.runAutoOptimal(...a),
    layers:(...a)=>FlowDAWLayers.separate(...a),
@@ -2141,13 +2196,13 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    const L=base.chans[0],R=base.chans[1]||base.chans[0];
    const mid=Float32Array.from(L,(v,i)=>(v+R[i])/2);
    const amt=Number($("widthAmt").value)/100,cents=Number($("widthCents").value);
-   const shim=Number($("widthShimmer").value)/100;let r=null;
+   const shim=Number($("widthShimmer").value)/100;let r=null,m=null;
    await withApplyLock(async()=>{
      r=await runJob("width",[mid,base.sr,{amount:amt,cents:cents}],(...a)=>FlowDAWWidth.microDetune(...a));
      if(shim>0){const sL=await runJob("widthShimmer",[r.left,base.sr,{amount:shim}],(...a)=>FlowDAWWidth.shimmer(...a));
        const sR=await runJob("widthShimmer",[r.right,base.sr,{amount:shim}],(...a)=>FlowDAWWidth.shimmer(...a));
-       r={left:sL.left,right:sR.right,latencySamples:r.latencySamples+sL.latencySamples};}});
-   const m=FlowDAWWidth.measure(r.left,r.right);
+       r={left:sL.left,right:sR.right,latencySamples:r.latencySamples+sL.latencySamples};}
+     m=await runJob("widthMeasure",[r.left,r.right]);});
    setOut([r.left,r.right],base.sr,"Width");
    $("widthState").textContent="Applied amount "+$("widthAmt").value+"% cents "+cents+
      " shimmer "+$("widthShimmer").value+"% · measured correlation "+m.correlation.toFixed(3)+
