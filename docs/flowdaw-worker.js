@@ -747,6 +747,7 @@
       "flowdaw-reverb3.js", "flowdaw-repair.js", "flowdaw-density.js",
       "flowdaw-vocal.js", "flowdaw-width.js", "flowdaw-codec.js",
       "flowdaw-space.js", "flowdaw-truepeak.js", "flowdaw-validation.js",
+      "flowdaw-verify-master.js",
       "flowdaw-learn.js", "flowdaw-studio.js", "flowdaw-layers.js",
       "flowdaw-grab-eq.js", "flowdaw-subcomp.js", "flowdaw-sidechain-eq.js",
       "flowdaw-auto-optimal.js"];
@@ -766,6 +767,7 @@
         space: "FlowDAWSpace.processSpace",           // (L,R,sr,opts)
         truePeak: "FlowDAWTruePeak.processTruePeakLimiter", // (chans,sr,opts)
         validate: "FlowDAWValidation.validate",       // (chans,sr,opts)
+        verifyMaster: "FlowDAWVerifyMaster.verifyMaster", // (opts; validation resolved in worker scope)
         systemSim: "FlowDAWValidation.systemSimReport", // (chans,sr)
         integratedLufs: "FlowDAWValidation.integratedLufs", // (chans,sr)
         truePeakDb: "FlowDAWValidation.truePeakDb",   // (chans,sr)

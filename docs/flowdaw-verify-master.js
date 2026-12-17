@@ -4,12 +4,16 @@
    correlation, DC, clipping, finite) via FlowDAWValidation.validate.
    Fail-closed: no audio or missing validation module = FAIL, never a
    fake PASS. Pure function, deterministic, no audio mutation.
+   Validation resolution: opts.validation when the key is present
+   (explicit null = fail-closed); otherwise the FlowDAWValidation
+   global of the loading scope — that is how the Web Worker job calls
+   it, since a function object cannot cross postMessage.
    House thresholds: target -14 LUFS, ceiling -1 dBTP (overridable). */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.FlowDAWVerifyMaster = api;
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (root) {
   "use strict";
   function verifyMaster(opts) {
     opts = opts || {};
@@ -22,6 +26,9 @@
         detail: String(c && c.name || "check") + (c && c.detail ? " (" + c.detail + ")" : "")
       });
     });
+    var validation = ("validation" in opts) ? opts.validation
+      : (root && root.FlowDAWValidation) ||
+        (typeof globalThis !== "undefined" ? globalThis.FlowDAWValidation : null);
     var metrics = null;
     var chans = opts.channels;
     var hasAudio = Array.isArray(chans) && chans.length > 0 &&
@@ -29,11 +36,11 @@
     if (!hasAudio) {
       checks.push({ id: "master.input", status: "FAIL",
         detail: "no audio loaded — master not verified (load audio or demo, process, then verify)" });
-    } else if (!opts.validation || typeof opts.validation.validate !== "function") {
+    } else if (!validation || typeof validation.validate !== "function") {
       checks.push({ id: "master.input", status: "FAIL",
         detail: "validation module missing — master not verified" });
     } else {
-      var r = opts.validation.validate(chans, opts.sr, {
+      var r = validation.validate(chans, opts.sr, {
         targetLufs: typeof opts.targetLufs === "number" ? opts.targetLufs : -14,
         truePeakCeilingDb: typeof opts.truePeakCeilingDb === "number" ? opts.truePeakCeilingDb : -1,
         skipBark: true
