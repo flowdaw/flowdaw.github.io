@@ -19,7 +19,7 @@ const check = (name, ok, detail = "") => {
 function makeEl(id) {
   return {
     id, children: [], style: {}, className: "", textContent: "", title: "",
-    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : "",
+    value: id === "gain" ? "-0.25" : id === "drive" ? "1.25" : id === "dawBpm" ? "120" : id === "dawBars" ? "8" : id === "dawSeek" ? "0" : id === "swing" ? "0" : id === "finishAmt" ? "50" : id === "finishVibe" ? "clean" : id === "finishPreserve" ? "0" : id === "transSystem" ? "laptop" : id === "oscWave" ? "saw" : id === "oscFreq" ? "440" : "",
     disabled: false, hidden: false, files: [], scrollTop: 0, scrollHeight: 0, href: "", download: "",
     _handlers: {}, _attrs: {},
     addEventListener(ev, fn) { this._handlers[ev] = fn; },
@@ -238,10 +238,12 @@ check("honest labels present", html.includes("not</b> a true-peak limiter") && h
 {
   // Module wiring: script tags present, globals loaded, UI rendered
   check("modules wired via script tags", JSON.stringify(moduleSrcs) ===
-    JSON.stringify(["flowdaw-mixer.js", "flowdaw-piano.js", "flowdaw-sequencer.js", "flowdaw-project.js", "flowdaw-validation.js"]),
+    JSON.stringify(["flowdaw-mixer.js", "flowdaw-piano.js", "flowdaw-sequencer.js", "flowdaw-project.js", "flowdaw-validation.js", "flowdaw-finish.js", "flowdaw-health.js", "flowdaw-translation.js", "flowdaw-codec.js", "flowdaw-listen.js", "flowdaw-osc.js"]),
     moduleSrcs.join(","));
   check("module globals present", !!(sandbox.FlowDAWMixer && sandbox.FlowDAWPiano &&
-    sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation));
+    sandbox.FlowDAWSequencer && sandbox.FlowDAWProject && sandbox.FlowDAWValidation &&
+    sandbox.FlowDAWFinish && sandbox.FlowDAWHealth && sandbox.FlowDAWTranslation &&
+    sandbox.FlowDAWCodec && sandbox.FlowDAWListen && sandbox.FlowDAWOsc));
   check("safeboot status line rendered", /SafeBoot/.test(els.safeBootStatus.textContent),
     els.safeBootStatus.textContent);
   check("mixer strips rendered x4", els.mixer.children.length === 4, String(els.mixer.children.length));
@@ -312,6 +314,47 @@ check("validation harness runs, PASS/WARN/FAIL shown",
   /^(PASS|WARN|FAIL)/.test(els.validateResult.textContent), els.validateResult.textContent);
 check("validation checks rendered", /truePeak/.test(els.validateOut.innerHTML) &&
   /System simulation/.test(els.validateOut.innerHTML));
+
+
+{
+  // Integration wiring: finish/health/listen/codec/translation/osc + export gate
+  await els.demo._handlers.click();
+  await els.finishApply._handlers.click();
+  check("FINISH apply measures + health shown", /FINISH 50 clean/.test(els.finishState.textContent) &&
+    /Health:/.test(els.healthOut.textContent), els.finishState.textContent + " | " + els.healthOut.textContent);
+  check("FINISH play enabled", els.finishPlay.disabled === false);
+  await els.finishPlay._handlers.click();
+  els.listenDelta._handlers.click({ currentTarget: els.listenDelta, target: els.listenDelta });
+  await els.listenPlay._handlers.click();
+  check("listen delta residual measured", /Delta residual RMS/.test(els.listenState.textContent), els.listenState.textContent);
+  els.listenBypass._handlers.click({ currentTarget: els.listenBypass, target: els.listenBypass });
+  await els.listenPlay._handlers.click();
+  check("listen bypass logs original", els.log.children.some(c => /Listen bypass/.test(c.textContent)));
+  await els.codecScan._handlers.click();
+  check("codec scan verdict shown", /No codec artifact|DETECTED/.test(els.codecResult.textContent), els.codecResult.textContent);
+  await els.transPlay._handlers.click();
+  check("translation audition plays laptop", /Playing laptop/.test(els.transState.textContent), els.transState.textContent);
+  await els.oscPlay._handlers.click();
+  check("osc preview plays saw 440", /Playing saw 440/.test(els.oscState.textContent), els.oscState.textContent);
+  check("honest not-built labels", html.includes("Not built yet, labelled not faked") &&
+    html.includes("target, not a guarantee"));
+  // Export gate: processed demo must pass gate log or block-then-override
+  els.gain.value = "-0.25"; els.drive.value = "1.25";
+  await els.process._handlers.click();
+  const beforeDl = els.log.children.length;
+  els.download._handlers.click();
+  const gateTxt = els.log.children.slice(beforeDl).map(c => c.textContent).join("\n");
+  check("export gate verdict logged", /Export (BLOCKED|validation)/.test(gateTxt), gateTxt);
+  if (/BLOCKED/.test(gateTxt)) {
+    els.download._handlers.click();
+    check("export override second click logged + downloads",
+      els.log.children.some(c => /overridden by user/.test(c.textContent)) &&
+      els.log.children.some(c => /Downloaded flowdaw-processed/.test(c.textContent)));
+  } else {
+    check("export gate pass/warn downloads", /Downloaded flowdaw-processed/.test(
+      els.log.children.slice(beforeDl).map(c => c.textContent).join("\n")));
+  }
+}
 
 console.log(failures ? `TOTAL FAILs=${failures}` : "TOTAL FAILs=0");
 process.exit(failures ? 1 : 0);

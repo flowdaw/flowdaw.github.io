@@ -28,4 +28,4 @@
   var api = { modeGains: modeGains, mixSample: mixSample, residual: residual, rms: rms };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.FlowDAWListen = api;
-})(typeof window !== "undefined" ? window : globalThis);
+})(typeof self !== "undefined" ? self : this);

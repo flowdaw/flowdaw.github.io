@@ -151,3 +151,35 @@ blocker, delay alignment, seeded TPDF).
 - Not wired into index UI (concurrent claim); committed ≠ wired.
 - Python fx_lab square still sign(saw), queued.
 - Live read-back in follow-up; until then "live" UNVERIFIED.
+
+## 2026-12-17 ~01:21–01:28 CET — integration wiring web-5
+
+Claim: finish/health/translation/codec/listen/osc modules wired into
+index UI cards (sections 4–6), each SafeBoot-wrapped; validation gate
+on processed-WAV export (FAIL blocks first click, second click labelled
+override; WARN logs listen-required). Instruments/modal UI, per-track
+FX inserts, waveform trim/edit have no module — labelled not built.
+
+### Anchors (local, before push)
+- Base live == local before edit: 56,019 B sha256 `c0b30894…247f`.
+- index.html 70,584 B sha256 `cf95a9b5…9fe5`; docs/index identical.
+- Web suite: **85 PASS, TOTAL FAILs=0, exit 0** (first run 3 FAIL:
+  listen module exported to `window` only, bare global missing in vm;
+  fixed to `self` like siblings, listen suite 9/9, rerun green).
+  Measured in-suite: FINISH 50 clean measured LUFS −14.38 (target −14,
+  not guarantee), Health 84/100, delta residual RMS 0.27529, codec
+  scan no series on demo, export gate WARN then download 384,044 B.
+- Neighbours: finish 32/32, health 11/11, translation 15/15,
+  codec 32/32, listen 9/9, osc 49/49, validation 45/45.
+- Browser DOM (headless Chromium, local identical bytes): 102,527 B
+  DOM, web-5, SafeBoot Healthy 0 faults, sections 4–6 + control ids
+  present. Live-bytes identity proven separately after push.
+- Zero other-project references: `grep -ci` = 0 index/docs/tests/listen.
+- Reproduce: `timeout 240 node tests/test_web.mjs`
+
+### Honest reds
+- Export gate covers processed-WAV download; mixdown export not gated.
+- Delta residual assumes wet/dry sample-aligned (FINISH path); no
+  latency compensation beyond module residual() integer delay = 0 here.
+- Audible playback UNVERIFIED here; Manager PC retest deciding.
+- Live read-back in follow-up; until then "live" UNVERIFIED.

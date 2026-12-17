@@ -86,7 +86,7 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <body>
 <main>
 <h1>Flow<span class="glow">DAW</span></h1>
-<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-4</b>.</p>
+<p class="sub"><b>DAW live below:</b> transport, timeline, 4 tracks, mixer, piano roll, step sequencer, project save/load and mixdown export — real Web Audio, every control wired. Engine signal chain stages 0–7 underneath. Everything runs locally — no file leaves your device. Version <b>web-5</b>.</p>
 
 
 <p class="small" id="safeBootStatus" aria-live="polite">SafeBoot: starting…</p>
@@ -178,6 +178,55 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <div id="validateOut" class="small" style="margin-top:10px"></div>
 </section>
 
+
+<section class="card" aria-label="FINISH and health">
+<h2 style="margin-top:0">4 · FINISH macro, health, listen modes</h2>
+<p class="small">One-knob FINISH: 0 = exact dry, 50 targets −14 LUFS, 100 targets −9 LUFS — a <b>target, not a guarantee</b>; achieved loudness is re-measured below. Vibes scale drive/air/glue/resonance. Preserve blends dry back (100% = exact dry). Ceiling is a 4x peak-estimate trim, not a lookahead limiter. Health Score is a house metric; components shown, missing metric = UNKNOWN.</p>
+<div class="row">
+<label class="ctl">FINISH <span id="finishVal">50</span><input id="finishAmt" type="range" min="0" max="100" step="1" value="50"></label>
+<label class="ctl">Vibe<select id="finishVibe" aria-label="FINISH vibe"><option value="clean">Clean</option><option value="warm">Warm</option><option value="loud">Loud</option><option value="airy">Airy</option></select></label>
+<label class="ctl">Preserve original <span id="preserveVal">0%</span><input id="finishPreserve" type="range" min="0" max="100" step="1" value="0"></label>
+<button id="finishApply" class="primary" type="button">Apply FINISH</button>
+<button id="finishPlay" type="button" disabled>Play FINISH</button>
+<b id="healthOut">Health: not measured yet</b>
+</div>
+<p class="small" id="finishState" aria-live="polite">Load audio, then Apply FINISH.</p>
+<div class="row" role="group" aria-label="Listen mode">
+<span class="small">Listen:</span>
+<button id="listenMaster" type="button" aria-pressed="true">Master</button>
+<button id="listenBypass" type="button" aria-pressed="false">Bypass (original)</button>
+<button id="listenDelta" type="button" aria-pressed="false">Delta (wet − dry)</button>
+<button id="listenPlay" type="button">▶ Play listen mode</button>
+<span class="small" id="listenState" aria-live="polite">Delta is latency-aligned residual solo; silent delta = processing changed nothing.</span>
+</div>
+</section>
+
+<section class="card" aria-label="Codec artifact scan">
+<h2 style="margin-top:0">5 · Neural-codec artifact scan</h2>
+<p class="small">Three-stage detector: temporal-median spectrum, 5–18 kHz local-MAD flagging (alpha 5), harmonic-spacing acceptance — an isolated bin is never reported. Notch filterbank applies only to flagged harmonics, depth bounded, stats logged.</p>
+<div class="row"><button id="codecScan" class="primary" type="button">Scan for codec artifacts</button>
+<button id="codecNotch" type="button" disabled>Apply notch filterbank</button>
+<b id="codecResult">Not scanned yet</b></div>
+<p class="small" id="codecOut" aria-live="polite"></p>
+</section>
+
+<section class="card" aria-label="Translation and oscillator">
+<h2 style="margin-top:0">6 · Translation audition + oscillator preview</h2>
+<p class="small">House approximations of playback systems (own filter chains, not measured devices): catch vanishing sub, harsh earbuds, mono cancellation. Oscillator preview renders PolyBLEP/DPW/BLAMP waveforms offline — alias floor measured in tests, no naive saw.</p>
+<div class="row">
+<label class="ctl">System<select id="transSystem" aria-label="Translation system"><option value="bypass">Bypass (reference)</option><option value="airpods">Earbuds / AirPods-class</option><option value="laptop">Laptop speakers</option><option value="car">Car audio</option><option value="club">Club PA</option><option value="mono">Mono sum</option><option value="phone">Phone speaker</option></select></label>
+<button id="transPlay" type="button">▶ Play translation</button>
+<span class="small" id="transState" aria-live="polite"></span>
+</div>
+<div class="row" style="margin-top:10px">
+<label class="ctl">Waveform<select id="oscWave" aria-label="Oscillator waveform"><option value="saw">Saw (PolyBLEP)</option><option value="square">Square (PolyBLEP)</option><option value="triangle">Triangle (BLAMP)</option><option value="dpw">Saw (DPW)</option></select></label>
+<label class="ctl">Frequency (Hz)<input id="oscFreq" type="number" min="20" max="12000" step="1" value="440"></label>
+<button id="oscPlay" type="button">▶ Play oscillator 1 s</button>
+<span class="small" id="oscState" aria-live="polite"></span>
+</div>
+<p class="small">Not built yet, labelled not faked: modal-instrument UI, per-track FX inserts, waveform trim/edit. Meters above are peak/RMS/clip counts from real samples.</p>
+</section>
+
 <section class="card" aria-label="Chain">
 <h2 style="margin-top:0">The chain, honestly labelled</h2>
 <div class="tiers">
@@ -205,6 +254,12 @@ input[type=number]{width:76px;padding:10px;border-radius:10px;border:1px solid v
 <script src="flowdaw-sequencer.js"></script>
 <script src="flowdaw-project.js"></script>
 <script src="flowdaw-validation.js"></script>
+<script src="flowdaw-finish.js"></script>
+<script src="flowdaw-health.js"></script>
+<script src="flowdaw-translation.js"></script>
+<script src="flowdaw-codec.js"></script>
+<script src="flowdaw-listen.js"></script>
+<script src="flowdaw-osc.js"></script>
 <script>
 "use strict";
 /* FlowDAW signal chain stages 0-7, JS mirror of src/dsp_contract.h + src/engine.h formulas. */
@@ -327,7 +382,7 @@ $("demo").addEventListener("click",()=>{
       d[i]=0.5*Math.sin(2*Math.PI*997*t)+0.23*Math.sin(2*Math.PI*4013*t+(c?0.4:0));}}
   setSource(buf,"demo tone 997+4013 Hz");});
 
-function invalidateOutput(){if(!outChannels)return;outChannels=null;
+function invalidateOutput(){exportOverrideArmed=false;if(!outChannels)return;outChannels=null;
   $("mOut").textContent="—";$("mRms").textContent="—";$("mClip").textContent="—";$("bOut").style.width="0";
   $("playOut").disabled=true;$("download").disabled=true;
   log("Settings changed — processed output invalidated, re-process to play/download","warn");}
@@ -387,8 +442,21 @@ $("playOut").addEventListener("click",()=>{
   for(let c=0;c<outChannels.length;c++)buf.copyToChannel(outChannels[c],c);
   playBuffer(buf);});
 
+let exportOverrideArmed=false;
 $("download").addEventListener("click",()=>{
   if(!outChannels)return;
+  /* Validation gate: FAIL blocks first click, second click is a labelled
+     override. WARN exports but is logged as listen-required. */
+  if(typeof FlowDAWValidation!=="undefined"&&!exportOverrideArmed){
+    try{const r=FlowDAWValidation.validate(outChannels,outSr,{targetLufs:-14,truePeakCeilingDb:-1});
+      if(r.status==="FAIL"){exportOverrideArmed=true;
+        log("Export BLOCKED by validation FAIL (LUFS "+(r.metrics.lufs===null?"—":r.metrics.lufs.toFixed(2))+
+          ", TP "+r.metrics.truePeakDb.toFixed(2)+" dBTP). Click Download again to override — override is logged.","bad");
+        return;}
+      if(r.status==="WARN")log("Export validation WARN — listen to this one before release","warn");
+      else log("Export validation PASS","ok");
+    }catch(e){log("Export gate fault (named, export allowed): "+e.message,"warn");}
+  } else if(exportOverrideArmed){log("Export validation FAIL overridden by user click","warn");exportOverrideArmed=false;}
   const blob=encodeWav16Blob(outChannels,outSr);
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);a.download="flowdaw-processed.wav";
@@ -799,6 +867,143 @@ renderMixer();renderPiano();renderSequencer();
     if(done===null){res.textContent="Validation failed — fault recorded";if(sbEl)sbEl.textContent=boot.statusLine();}}
   else run();
  });
+})();
+
+
+/* Integration wiring: finish/health/translation/codec/listen/osc.
+   Each feature SafeBoot-wrapped: a fault disables that card with a named
+   log line, never the shell. */
+(function(){
+ let storage=null; try{storage=window.localStorage;}catch(e){}
+ const boot=(typeof FlowDAWValidation!=="undefined")
+   ? FlowDAWValidation.createSafeBoot({storage:storage}) : null;
+ function safe(name,fn){return async function(ev){
+   const run=async()=>fn(ev);
+   if(boot){const done=await boot.safeLazy(run,null,name);
+     if(done===null){log("SafeBoot: "+name+" failed — fault recorded, shell intact","bad");
+       const el=$(name+"State")||$(name+"Out")||$(name+"Result");
+       if(el)el.textContent=name+" failed — see error log";}}
+   else{try{await run();}catch(e){log("ERROR "+name+": "+e.message,"bad");}}
+ };}
+ function srcChans(){if(!srcBuf)return null;const c=[];
+   for(let i=0;i<srcBuf.numberOfChannels;i++)c.push(srcBuf.getChannelData(i));
+   return{chans:c,sr:srcBuf.sampleRate};}
+ function wetChans(){if(finishChans)return{chans:finishChans,sr:finishSr,label:"FINISH"};
+   if(outChannels)return{chans:outChannels,sr:outSr,label:"processed"};return null;}
+ function playChans(chans,sr){const buf=ctx().createBuffer(chans.length,chans[0].length,sr);
+   for(let c=0;c<chans.length;c++)buf.copyToChannel(Float32Array.from(chans[c],v=>Math.max(-1,Math.min(1,v))),c);
+   playBuffer(buf);}
+ let finishChans=null,finishSr=48000,listenMode="master",codecDet=null;
+
+ /* FINISH + health */
+ const amt=$("finishAmt"),pres=$("finishPreserve");
+ if(amt)amt.addEventListener("input",()=>{$("finishVal").textContent=amt.value;});
+ if(pres)pres.addEventListener("input",()=>{$("preserveVal").textContent=pres.value+"%";});
+ if($("finishApply"))$("finishApply").addEventListener("click",safe("finish",()=>{
+   if(typeof FlowDAWFinish==="undefined")throw new Error("finish module missing");
+   const src=srcChans();if(!src){$("finishState").textContent="Load audio first";log("FINISH: no audio loaded","warn");return;}
+   const L=src.chans[0],R=src.chans[1]||src.chans[0];
+   let inLufs=null;
+   if(typeof FlowDAWValidation!=="undefined"){try{inLufs=FlowDAWValidation.integratedLufs(src.chans,src.sr);}catch(e){}}
+   const r=FlowDAWFinish.applyFinish(L,R,src.sr,{amount:Number(amt.value),
+     vibe:$("finishVibe").value,preserve:Number(pres.value)/100,inputLufs:inLufs});
+   finishChans=[Float32Array.from(r.left),Float32Array.from(r.right)];finishSr=src.sr;
+   $("finishPlay").disabled=false;
+   let msg="FINISH "+r.macro.amount+" "+r.macro.vibe+" preserve "+pres.value+
+     "% · target "+(r.macro.targetLufs===null?"dry":r.macro.targetLufs+" LUFS (target, not guarantee)")+
+     " · applied gain "+r.appliedGainDb.toFixed(2)+" dB · ceiling trim "+r.ceilingTrimDb.toFixed(2)+" dB";
+   if(typeof FlowDAWValidation!=="undefined"&&typeof FlowDAWHealth!=="undefined"){
+     const v=FlowDAWValidation.validate(finishChans,finishSr,{targetLufs:r.macro.targetLufs||-14,truePeakCeilingDb:-1});
+     const bark=v.metrics.barkBandEnergiesDb||[];
+     const sorted=[...bark].sort((a,b)=>a-b),med=sorted.length?sorted[Math.floor(sorted.length/2)]:0;
+     const barkDev=bark.length?bark.reduce((a,b)=>a+Math.abs(b-med),0)/bark.length:null;
+     const h=FlowDAWHealth.healthScore({lufs:v.metrics.lufs,targetLufs:r.macro.targetLufs||-14,
+       truePeakDb:v.metrics.truePeakDb,crestDb:v.metrics.crestDb,
+       correlation:v.metrics.correlation,barkDeviationDb:barkDev});
+     $("healthOut").textContent="Health: "+(h.score===null?"UNKNOWN ("+h.unknown.join(",")+")":h.score.toFixed(0)+" / 100 ("+h.grade+")")+
+       " · measured LUFS "+(v.metrics.lufs===null?"—":v.metrics.lufs.toFixed(2))+
+       " · TP "+v.metrics.truePeakDb.toFixed(2)+" dBTP · validation "+v.status;
+     msg+=" · measured LUFS "+(v.metrics.lufs===null?"—":v.metrics.lufs.toFixed(2));
+   }
+   $("finishState").textContent=msg;log(msg,"ok");
+ }));
+ if($("finishPlay"))$("finishPlay").addEventListener("click",safe("finish",()=>{
+   if(!finishChans){log("FINISH: apply first","warn");return;}playChans(finishChans,finishSr);log("Playing FINISH","ok");}));
+
+ /* Listen modes */
+ [["listenMaster","master"],["listenBypass","bypass"],["listenDelta","delta"]].forEach(([id,mode])=>{
+   const b=$(id);if(!b)return;b.addEventListener("click",()=>{
+     listenMode=mode;
+     ["listenMaster","listenBypass","listenDelta"].forEach(x=>$(x).setAttribute("aria-pressed",x===id?"true":"false"));
+     $("listenState").textContent="Listen mode: "+mode;});});
+ if($("listenPlay"))$("listenPlay").addEventListener("click",safe("listen",()=>{
+   if(typeof FlowDAWListen==="undefined")throw new Error("listen module missing");
+   const src=srcChans();if(!src){log("Listen: load audio first","warn");return;}
+   if(listenMode==="bypass"){playBuffer(srcBuf);log("Listen bypass: original","ok");return;}
+   const wet=wetChans();
+   if(!wet){log("Listen: process or Apply FINISH first for master/delta","warn");return;}
+   if(listenMode==="master"){playChans(wet.chans,wet.sr);log("Listen master: "+wet.label,"ok");return;}
+   const chans=wet.chans.map((w,c)=>FlowDAWListen.residual(
+     Float64Array.from(w),Float64Array.from(src.chans[Math.min(c,src.chans.length-1)]),0));
+   const r=FlowDAWListen.rms(chans[0]);
+   playChans(chans,wet.sr);
+   $("listenState").textContent="Delta residual RMS "+r.toFixed(5)+" ("+wet.label+" − original)";
+   log("Listen delta: residual RMS "+r.toFixed(5),"ok");
+ }));
+
+ /* Codec scan + notch */
+ if($("codecScan"))$("codecScan").addEventListener("click",safe("codec",()=>{
+   if(typeof FlowDAWCodec==="undefined")throw new Error("codec module missing");
+   const src=srcChans();if(!src){$("codecResult").textContent="Load audio first";log("Codec scan: no audio","warn");return;}
+   codecDet=FlowDAWCodec.detectCodecArtifacts(src.chans,src.sr);
+   if(codecDet.detected){
+     $("codecResult").textContent="DETECTED f0 "+codecDet.fundamentalHz.toFixed(1)+" Hz · stride product "+codecDet.strideProduct;
+     $("codecOut").textContent="Harmonics: "+codecDet.harmonics.map(h=>h.freqHz.toFixed(0)+" Hz (+"+h.excessDb.toFixed(1)+" dB)").join(" · ");
+     $("codecNotch").disabled=false;
+     log("Codec artifacts DETECTED f0="+codecDet.fundamentalHz.toFixed(1)+"Hz harmonics="+codecDet.harmonics.length,"warn");
+   }else{
+     $("codecResult").textContent="No codec artifact series detected";
+     $("codecOut").textContent="Flagged bins "+codecDet.flaggedBins.length+" did not form an accepted harmonic series (isolated bins are never reported).";
+     $("codecNotch").disabled=true;
+     log("Codec scan: no artifact series detected","ok");
+   }}));
+ if($("codecNotch"))$("codecNotch").addEventListener("click",safe("codec",()=>{
+   const src=srcChans();if(!src||!codecDet||!codecDet.detected)return;
+   const r=FlowDAWCodec.applyNotchFilterbank(src.chans,src.sr,codecDet.harmonics,{depthDb:18});
+   outChannels=r.channels.map(c=>Float32Array.from(c));outSr=src.sr;exportOverrideArmed=false;
+   const st=stats(outChannels);showMeter("mOut","bOut",st.peak);
+   $("mRms").textContent=fmtDb(dbAmp(st.rms));$("mClip").textContent="0";
+   $("playOut").disabled=false;$("download").disabled=false;
+   $("codecOut").textContent="Notch applied: "+r.stats.filter+" depth "+r.stats.depthDb+
+     " dB at "+r.stats.frequenciesHz.map(f=>f.toFixed(0)).join(", ")+" Hz — result in processed output, Play/Download enabled.";
+   log("Codec notch applied depth "+r.stats.depthDb+"dB freqs "+r.stats.frequenciesHz.map(f=>f.toFixed(0)).join(","),"ok");
+ }));
+
+ /* Translation audition */
+ if($("transPlay"))$("transPlay").addEventListener("click",safe("trans",()=>{
+   if(typeof FlowDAWTranslation==="undefined")throw new Error("translation module missing");
+   const wet=wetChans(),src=srcChans();
+   const base=wet||(src?{chans:src.chans,sr:src.sr,label:"original"}:null);
+   if(!base){log("Translation: load audio first","warn");return;}
+   const sys=$("transSystem").value;
+   const L=base.chans[0],R=base.chans[1]||base.chans[0];
+   const r=FlowDAWTranslation.process(sys,Float64Array.from(L),Float64Array.from(R),base.sr);
+   playChans([r.left,r.right],base.sr);
+   $("transState").textContent="Playing "+sys+" ("+base.label+", house approximation)";
+   log("Translation audition: "+sys+" on "+base.label,"ok");
+ }));
+
+ /* Oscillator preview */
+ if($("oscPlay"))$("oscPlay").addEventListener("click",safe("osc",()=>{
+   if(typeof FlowDAWOsc==="undefined")throw new Error("osc module missing");
+   const sr=48000,freq=Math.max(20,Math.min(12000,Number($("oscFreq").value)||440));
+   const osc=new FlowDAWOsc.Osc(sr);osc.setFreq(freq);
+   const y=osc.render($("oscWave").value,sr);
+   const faded=Float32Array.from(y,(v,i)=>v*0.4*Math.min(1,i/480,(sr-i)/480));
+   playChans([faded,faded],sr);
+   $("oscState").textContent="Playing "+$("oscWave").value+" "+freq+" Hz, 1 s, gain 0.4, 10 ms fades";
+   log("Oscillator preview: "+$("oscWave").value+" "+freq+"Hz","ok");
+ }));
 })();
 
 log("FlowDAW DAW ready: transport, timeline, 4 tracks, mixer, piano roll, sequencer, project save/load/export. Generate the demo tone or upload a WAV.");
