@@ -192,3 +192,12 @@ FX inserts, waveform trim/edit have no module — labelled not built.
   health 2,800 B, translation 5,816 B, codec 24,010 B,
   listen 1,517 B, osc 13,177 B, validation 21,615 B.
 - Manager PC retest remains deciding proof for audible playback.
+
+### Spectral limiter 2026-12-17 01:30 CET
+- flowdaw-spectral-limiter.js 19,750 B sha256 cd9d33d7…3ed3cc, oracle
+  tests/test_spectral_limiter.mjs 25/25 PASS exit 0.
+- Acceptance kick+vocal+hat: Loud -9.11 LUFS vs broadband -12.47
+  (+3.36 dB), pumping 0.0358 vs 0.0639, THD -139.2 vs -148.8 dB,
+  kick GRmax 6.1 dB vocal band 0.00, masking quiet-band GR 0.00 vs 2.33.
+- Commit 37e125653691ab57a80b8eb11df71970813cee8e; live module HTTP 200
+  19,750 B cmp IDENTICAL after Pages lag. UI wiring owed (index claim).
