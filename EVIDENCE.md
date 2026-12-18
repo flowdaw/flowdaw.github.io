@@ -1158,3 +1158,68 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   masks; layers exact zero, stat unchanged to keep normal path
   bit-identical); cap-edge spectrogram memory still heavy (worker
   render); Manager PC retest deciding for DAW feel.
+
+## Grab EQ hostile hardening v1.1.0 (2026-12-18)
+- Defects reproduced on original (8315 B, sha256 9c7f4ad6): opts/band/
+  patch/spectrum-point throwing getters and revoked proxies threw;
+  inherited opts/band/patch/deserialize fields accepted; sampleRate
+  1e308 -> responseDb -Infinity, 1e-300 -> band freq 4.9e-301;
+  duplicate/hostile ids kept (string/object/1e308, deserialize dup
+  id 1 then addBand id 1 again); addBand/setBand/grab returned live
+  references (mutating return set gainDb 999 in state); SNAP_NAMES
+  mutable (push "E" made storeSnapshot("E") succeed), api unfrozen;
+  process accepted string/array-like/BigInt view and unbounded
+  length (array-like length 1e9 allocation hang, killed);
+  applyBands accepted string channels, 10000 channels, threw on
+  hostile band; deserialize non-atomic (throwing snapshots getter
+  returned false after bands already replaced), invalid snapshot
+  entries silently dropped, 1e6-band list accepted; spectrum length
+  re-read (2 reads via proxy); xToFreq(0.5,20,1e308)=4.47e154.
+- Fix v1.1.0: fields captured exactly once, own properties only
+  (throwing getter/revoked proxy -> null/false/default 48000);
+  sampleRate clamped 8000..192000; ids unique positive safe ints
+  <=2147483647 (duplicate/hostile reassigned, nextId advanced/wraps);
+  addBand/setBand/grab return copies; process real Array/numeric
+  TypedArray only (string/array-like/DataView/BigInt rejected,
+  non-number elements -> 0, no coercion), lengths captured once and
+  capped MAX_SAMPLES=33554432, MAX_SPECTRUM=262144,
+  MAX_CHANNELS=64, MAX_TOTAL=67108864; deserialize atomic (any
+  invalid band/snapshot -> false, prior serialize() byte-identical),
+  band lists >4096 rejected pre-read (25..4096 keep historical
+  24-truncation); axis range clamped; api + SNAP_NAMES frozen,
+  VERSION/MAX_* exported. applyBands hostile shape -> null
+  (empty channel list still []).
+- Oracle tests/test_grab_eq.mjs RED 15 PASS / 38 FAIL -> GREEN
+  54/54 PASS exit 0 (incl. +6 dB at fc response and sine peak,
+  grab peak->cut, snapshot deep-copy, frozen constants);
+  differential vs pre-fix backup 300 seeded normal cases
+  (addBand/grab/process/responseDb/snapshot/serialize/deserialize/
+  applyBands/axis, sr 22050..96000) 0 diffs; extra adversarial
+  probes 14/14 (proto snapshot names, MAX_ID wrap, revoked
+  spectrum/process/channels). Neighbours: test_grab_eq_layers.mjs
+  32/32, test_lag_queue.mjs 41/41, test_all_controls_audit.mjs
+  32/32, test_apply_worker_migration.mjs 71/71, all exit 0.
+  Zero cross-project refs in touched files (grep).
+  Not pushed (parent handles push + workflow + live read-back).
+- Verifier-minors amend (2026-12-18, independent verifier PASS with
+  4 minors, all fixed oracle-first): (1) failed deserialize now
+  atomic incl nextId (band id 100 + invalid snapshot -> false, next
+  addBand id 2 not 101; saved/restored on every failure path);
+  (2) non-plain-object snapshots rejected (snapshots: [] and Date
+  -> false unchanged; null-proto plain object still accepted);
+  (3) empty BigInt64/BigUint64 views rejected by process and
+  applyBands (instanceof + toString-tag, not just element 0);
+  (4) axis result bounded within clamped range
+  (xToFreq(1,1e6,1e6) and xToFreq(1,1e6,20000) = 1e7, was 1e9;
+  degenerate hi capped at 1e7, result clamped to [lo,hi]).
+  Oracle RED 55 PASS / 6 FAIL -> GREEN 61/61 PASS exit 0;
+  differential vs pre-fix backup still 300 seeded normal cases
+  0 diffs. Neighbours test_grab_eq_layers.mjs 32/32 and
+  test_lag_queue.mjs 41/41, both exit 0.
+  flowdaw-grab-eq.js + docs copy 15760 B sha256 edc8adbf identical
+  (cmp); tests/test_grab_eq.mjs 14261 B sha256 1fd28987.
+  Not pushed.
+- Reds: caps are honest fail-closed limits (process >33.5M samples,
+  spectrum >262144 points, >64 channels return null, not truncated);
+  sampleRate outside 8000..192000 clamped, not honoured; Manager
+  PC retest deciding for DAW feel.
