@@ -1120,3 +1120,41 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   length rules where it matters (profile <512 null; applyEq renders
   an empty channel) — element-type check cannot see it, labelled;
   Manager PC retest deciding for DAW feel.
+
+## Layers hostile-input hardening (2026-12-18 22:49 CET)
+- Before: string/array-like/BigInt-view input accepted as silent/zero
+  audio; revoked proxies and throwing element/opts getters threw to
+  caller; frame "2048" coerced (stats.frame a string, frames wrong),
+  frame Symbol/BigInt and timeMedian Symbol/freqMedian BigInt threw,
+  frame 2048.5 and hop 512.5 gave NaN layers/maskSumErr, power read
+  3x via changing getter, power 1e308 and finite-huge samples
+  (1e200/1e308) gave NaN layers, prototype/polluted opts supplied
+  frame, median window and input length/spectrogram size unbounded
+  (timeMedian 1e9 threw Invalid array length after unbounded work),
+  api unfrozen, no VERSION/caps.
+- Fix v1.1.0: samples must be real Array/numeric TypedArray
+  (DataView/string/array-like/BigInt views rejected by element type,
+  not spoofable toStringTag), length captured once
+  256..MAX_SAMPLES=33554432, spectrogram cells <=MAX_CELLS=33554432
+  and median work cells*(tMed+fMed) <=MAX_WORK=1073741824 checked
+  before any element read, elements captured once (non-number/
+  non-finite -> 0 without coercion, finite-huge clamped +-1e30,
+  throwing getter/revoked proxy -> null); opts fields captured
+  exactly once, own properties only (throwing getter -> default,
+  prototype pollution cannot supply fields), frame/hop strict
+  integers (falsy -> default preserved, other invalid -> null),
+  median windows invalid -> 17 and clamped <=MAX_MEDIAN=65, power
+  invalid -> 2 and clamped <=8; api frozen, VERSION/MAX_* exported.
+  UI/worker caller (Float32Array channel + plain {}) unchanged.
+- Oracle tests/test_layers.mjs RED 23 FAIL / 18 PASS -> 41/41 PASS
+  exit 0; differential vs pre-fix backup 300 seeded normal cases
+  (incl. 8 default-edge) 0 diffs (deep-strict-equal); extra
+  adversarial probes 21/21; neighbours lag 41/41, controls 32/32,
+  grab_eq_layers 32/32, test_web exit 0 (TOTAL FAILs=0).
+  flowdaw-layers.js + docs copy 9158 B sha256 9500e2f2 identical.
+  Zero cross-project refs in touched files. Not pushed (parent
+  handles push + workflow + live read-back).
+- Reds: silence maskSumErr=1 pre-existing (silent bins have all-zero
+  masks; layers exact zero, stat unchanged to keep normal path
+  bit-identical); cap-edge spectrogram memory still heavy (worker
+  render); Manager PC retest deciding for DAW feel.

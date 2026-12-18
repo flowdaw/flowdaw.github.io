@@ -2,9 +2,49 @@
 // Clean-room: median-filtered spectrogram masks (Fitzgerald 2010 HPSS
 // concept), soft masks partition unity so layers sum to the input.
 // No third-party name/code shipped. Offline render, latency = frame size.
+// Hardened 2026-12-18 (v1.1.0): hostile inputs fail closed (null) or
+// default, never throw / coerce / inherit. Samples must be a real
+// Array/numeric TypedArray (string/array-like/DataView/BigInt views
+// rejected), length captured once and capped, spectrogram cells and
+// median work capped before any element is read, elements captured
+// once (non-number/non-finite -> 0, finite-huge clamped +-1e30 so
+// FFT/mask/energy stay finite), opts fields captured exactly once
+// (own properties only, throwing getter -> default), frame/hop strict
+// integers (falsy -> default, other invalid -> null), median windows
+// clamped to MAX_MEDIAN, power clamped to 8. Api frozen.
+// Normal-path math unchanged (bit-identical).
 (function (root) {
   "use strict";
+  var VERSION = "1.1.0";
+  var MAX_SAMPLES = 33554432, MAX_MEDIAN = 65;
+  var MAX_CELLS = 33554432, MAX_WORK = 1073741824;
   function finite(v) { return typeof v === "number" && isFinite(v); }
+  function isChannel(x) {
+    try { if (Array.isArray(x)) return true; } catch (e) { return false; }
+    // BigInt views rejected by element type, not Symbol.toStringTag
+    // (spoofable both ways). An empty BigInt view is rejected by the
+    // length rules below.
+    try {
+      return typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(x) &&
+        !(typeof DataView !== "undefined" && x instanceof DataView) &&
+        x.BYTES_PER_ELEMENT !== undefined &&
+        typeof x[0] !== "bigint";
+    } catch (e) { return false; }
+  }
+  // Own-property field read, exactly once. {ok:false} on throwing
+  // getter / revoked proxy; value undefined when absent or inherited
+  // (prototype pollution cannot supply opts fields).
+  function ownField(obj, key) {
+    try {
+      if (!Object.prototype.hasOwnProperty.call(obj, key))
+        return { ok: true, value: undefined };
+      return { ok: true, value: obj[key] };
+    } catch (e) { return { ok: false, value: undefined }; }
+  }
+  function medianWindow(v) {
+    if (!finite(v) || v === 0) return 17;
+    return Math.max(3, Math.min(MAX_MEDIAN, v) | 1);
+  }
 
   function fft(re, im, invert) {
     var n = re.length;
@@ -42,15 +82,33 @@
   // median across frequency (broadband). Noise floor estimate:
   // min(harmonic, percussive) background. Soft masks sum to 1 per bin.
   function separate(samples, opts) {
-    opts = opts || {};
-    if (!samples || typeof samples.length !== "number" || samples.length < 256) return null;
-    var frame = opts.frame || 2048, hop = opts.hop || 512;
-    if ((frame & (frame - 1)) !== 0 || frame < 256 || frame > 8192) return null;
-    if (!finite(hop) || hop < 64 || hop > frame) return null;
-    var tMed = Math.max(3, (opts.timeMedian || 17) | 1);
-    var fMed = Math.max(3, (opts.freqMedian || 17) | 1);
-    var power = finite(opts.power) && opts.power > 0 ? opts.power : 2;
-    var x = Float64Array.from(samples, function (v) { return finite(v) ? v : 0; });
+    var o = opts && (typeof opts === "object" || typeof opts === "function") ? opts : {};
+    var frameF = ownField(o, "frame"), hopF = ownField(o, "hop");
+    var tMedF = ownField(o, "timeMedian"), fMedF = ownField(o, "freqMedian");
+    var powerF = ownField(o, "power");
+    var frame = frameF.value || 2048, hop = hopF.value || 512;
+    if (!Number.isInteger(frame) || (frame & (frame - 1)) !== 0 ||
+        frame < 256 || frame > 8192) return null;
+    if (!Number.isInteger(hop) || hop < 64 || hop > frame) return null;
+    var tMed = medianWindow(tMedF.value);
+    var fMed = medianWindow(fMedF.value);
+    var power = finite(powerF.value) && powerF.value > 0 ?
+      Math.min(8, powerF.value) : 2;
+    if (!isChannel(samples)) return null;
+    var len;
+    try { len = samples.length; } catch (e) { return null; }
+    if (!Number.isInteger(len) || len < 256 || len > MAX_SAMPLES) return null;
+    if (len < frame) return null;
+    var frameCount = Math.floor((len - frame) / hop) + 1;
+    var cells = frameCount * (frame / 2 + 1);
+    if (cells > MAX_CELLS || cells * (tMed + fMed) > MAX_WORK) return null;
+    var x = new Float64Array(len);
+    try {
+      for (var ci = 0; ci < len; ci++) {
+        var cv = samples[ci];
+        x[ci] = finite(cv) ? (cv > 1e30 ? 1e30 : cv < -1e30 ? -1e30 : cv) : 0;
+      }
+    } catch (e) { return null; }
     var win = new Float64Array(frame);
     for (var i = 0; i < frame; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / frame); // periodic Hann
     var starts = [];
@@ -121,7 +179,10 @@
         energyFrac: { tonal: eSum ? eT / eSum : 0, transient: eSum ? eP / eSum : 0, noise: eSum ? eN / eSum : 0 } } };
   }
 
-  var api = { separate: separate };
+  var api = { separate: separate, VERSION: VERSION,
+    MAX_SAMPLES: MAX_SAMPLES, MAX_MEDIAN: MAX_MEDIAN,
+    MAX_CELLS: MAX_CELLS, MAX_WORK: MAX_WORK };
+  Object.freeze(api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.FlowDAWLayers = api;
 })(typeof self !== "undefined" ? self : this);
