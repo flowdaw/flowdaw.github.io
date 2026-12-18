@@ -951,3 +951,23 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   Zero cross-project refs in touched files.
 - Reds: planner only, renders no audio (labelled in UI); browser/
   Manager PC retest deciding for DAW feel.
+- Verifier FAIL blocker on 1.1.0 (fix-no-code, measured): proxy
+  array `length` re-read per loop iteration — growing-length proxy
+  on nodes/inputs/allowedTypes never terminated (timeout exit 124),
+  spoofed length (NaN/-1/"x") failed open (empty plan ok, edge
+  dropped, NaN param hidden); Map/Set/Date/ArrayBuffer param values
+  accepted unchecked. Fix 1.1.1: every array length captured once +
+  integer/cap validated, param values must be plain objects
+  (null-proto ok). Oracle RED 4 -> 43/43 PASS exit 0, differential
+  vs pre-fix 2000 graphs 0 diffs, neighbours lag 41/41 controls
+  32/32. flowdaw-dag.js + docs copy 10570 B sha256 fefa2fb5.
+- Re-verifier FAIL on 1.1.1: (B) top-level params only isPlainObject
+  — Map/Set/Date/class params accepted, latency/NaN invisible.
+  Fixed 1.1.2 isPlainParamsObject at top level too, oracle 44/44.
+  (A) honest red, not fixable in JS: live Proxy ownKeys trap
+  returning length-spoofed array-like makes engine enumeration
+  (Object.keys/for-in/JSON.stringify, all measured) loop unbounded
+  before user code can cap it. Input contract labelled JSON-origin
+  plain data in module header; throwing accessors fail closed,
+  array-length spoofs bounded. Planner caller graph is hardcoded;
+  any future JSON import yields plain objects by construction.

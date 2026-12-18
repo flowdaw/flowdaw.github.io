@@ -20,6 +20,15 @@
 // length, total entries, depth) and must be JSON-like finite values
 // at any nesting; latencySamples capped at 2^31-1 so a 512-node
 // critical path stays finite and exact (< 2^53); errors bounded.
+ // 1.1.1: array lengths captured once + integer-validated (growing-
+ // length proxy DoS / spoofed-length fail-open closed); param values
+ // must be plain objects (Map/Set/Date/class instances rejected).
+ // 1.1.2: top-level params plain-object check too. Honest red: a
+ // live Proxy whose ownKeys trap returns a length-spoofed array-like
+ // makes ANY JS enumeration (Object.keys/for-in/JSON) loop in the
+ // engine before user code can bound it; input contract is
+ // JSON-origin plain data. Throwing accessors fail closed; array
+ // length spoofs are bounded (capturedLength).
 (function (root, factory) {
   "use strict";
   var api = factory();
@@ -36,6 +45,19 @@
     return !!x && typeof x === "object" && !Array.isArray(x);
   }
   function nullMap() { return Object.create(null); }
+  function isPlainParamsObject(x) {
+    if (!isPlainObject(x)) return false;
+    var proto = Object.getPrototypeOf(x);
+    return proto === Object.prototype || proto === null;
+  }
+  // Capture an array length ONCE and validate it: a proxy whose
+  // length grows per read must not hang the planner or bypass caps,
+  // and a spoofed non-integer length must fail closed, not open.
+  function capturedLength(arr, cap) {
+    var len = arr.length;
+    return (typeof len === "number" && isFinite(len) &&
+            Math.floor(len) === len && len >= 0 && len <= cap) ? len : -1;
+  }
 
   function planDag(graph, opts) {
     var errors = [];
@@ -75,14 +97,15 @@
     else if (t === "string" || t === "boolean" || v === null || v === undefined) { /* JSON-like */ }
     else if (Array.isArray(v)) {
       if (depth > 4) { pushErr(path + ": params nested too deep"); return; }
-      if (v.length > MAX_PARAM_ARRAY) { pushErr(path + ": exceeds param array cap " + MAX_PARAM_ARRAY); return; }
-      for (var i = 0; i < v.length; i++) {
+      var vlen = capturedLength(v, MAX_PARAM_ARRAY);
+      if (vlen < 0) { pushErr(path + ": exceeds param array cap " + MAX_PARAM_ARRAY); return; }
+      for (var i = 0; i < vlen; i++) {
         if (--budget.left < 0) { pushErr(path + ": exceeds param entry cap " + MAX_PARAM_ENTRIES); return; }
         checkValue(v[i], path + "[" + i + "]", pushErr, depth + 1, budget);
         if (budget.left < 0) return;
       }
     }
-    else if (isPlainObject(v)) finiteParams(v, path, pushErr, depth + 1, budget);
+    else if (isPlainParamsObject(v)) finiteParams(v, path, pushErr, depth + 1, budget);
     else pushErr(path + ": non-JSON value (" + t + ")");
   }
 
@@ -92,25 +115,26 @@
     if (typeof version !== "string" || !version || version.length > MAX_VERSION)
       pushErr("version: missing string");
     var rawNodes = graph.nodes;
-    if (!Array.isArray(rawNodes) || rawNodes.length === 0) {
+    if (!Array.isArray(rawNodes)) {
       pushErr("nodes: missing or empty array"); return fail();
     }
-    if (rawNodes.length > MAX_NODES) {
-      pushErr("nodes: exceeds cap " + MAX_NODES); return fail();
-    }
+    var nodeCount = capturedLength(rawNodes, MAX_NODES);
+    if (nodeCount === 0) { pushErr("nodes: missing or empty array"); return fail(); }
+    if (nodeCount < 0) { pushErr("nodes: exceeds cap " + MAX_NODES); return fail(); }
     // Capture each node once; later reads use the captured records, so
     // a mutating getter cannot change the graph mid-plan.
     var nodes = [];
-    for (var ni = 0; ni < rawNodes.length; ni++) nodes.push(rawNodes[ni]);
+    for (var ni = 0; ni < nodeCount; ni++) nodes.push(rawNodes[ni]);
 
     var allowed = null;
     var rawAllowed = opts ? opts.allowedTypes : null;
     if (Array.isArray(rawAllowed)) {
-      if (rawAllowed.length > MAX_ALLOWED) {
+      var allowedCount = capturedLength(rawAllowed, MAX_ALLOWED);
+      if (allowedCount < 0) {
         pushErr("allowedTypes: exceeds cap " + MAX_ALLOWED); return fail();
       }
       allowed = nullMap();
-      for (var ai = 0; ai < rawAllowed.length; ai++)
+      for (var ai = 0; ai < allowedCount; ai++)
         if (typeof rawAllowed[ai] === "string") allowed[rawAllowed[ai]] = true;
     }
 
@@ -126,7 +150,7 @@
       else { byId[id] = rec; indexOf[id] = i; }
       if (typeof type !== "string" || !type || type.length > MAX_TYPE) pushErr(at + ".type: missing string");
       else if (allowed && !allowed[type]) pushErr(at + ".type: '" + type + "' not allowed");
-      if (!isPlainObject(params)) pushErr(at + ".params: not an object");
+      if (!isPlainParamsObject(params)) pushErr(at + ".params: not an object");
       else {
         finiteParams(params, at + ".params", pushErr, 0, { left: MAX_PARAM_ENTRIES });
         var lat = params.latencySamples;
@@ -136,11 +160,12 @@
         else if (typeof lat === "number") rec.latency = lat;
       }
       if (!Array.isArray(inputs)) { pushErr(at + ".inputs: not an array"); return; }
-      if (inputs.length > MAX_INPUTS) {
+      var inputCount = capturedLength(inputs, MAX_INPUTS);
+      if (inputCount < 0) {
         pushErr(at + ".inputs: exceeds cap " + MAX_INPUTS); return;
       }
       var captured = [], seen = nullMap();
-      for (var ii = 0; ii < inputs.length; ii++) {
+      for (var ii = 0; ii < inputCount; ii++) {
         var inp = inputs[ii];
         captured.push(inp);
         if (typeof inp !== "string" || !inp) pushErr(at + ".inputs: invalid entry");
@@ -202,5 +227,5 @@
              startSamples: start, criticalLatencySamples: critical };
   }
 
-  return { planDag: planDag, validateDag: planDag, VERSION: "1.1.0" };
+  return { planDag: planDag, validateDag: planDag, VERSION: "1.1.2" };
 });

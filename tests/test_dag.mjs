@@ -118,5 +118,44 @@ check("normal diamond startSamples values exact", (() => {
   const r = D.planDag({ version: "1", nodes: [node("s", [], { latencySamples: 3 }), node("m", ["s"], { latencySamples: 4 })] });
   return r.ok && r.startSamples.s === 0 && r.startSamples.m === 3 && r.criticalLatencySamples === 7;
 })());
+
+// --- verifier blocker 2026-12-18: proxy length capture + plain params ---
+check("growing-length proxy inputs bounded", (() => {
+  let reads = 0;
+  const inputs = new Proxy(["a"], { get(t, k) { if (k === "length") { reads++; return reads < 10000 ? reads + 1000 : 0; } return "a"; } });
+  const r = noThrow(() => D.planDag({ version: "1", nodes: [node("a"), { id: "b", type: "Gain", params: {}, inputs }] }));
+  return r.ok === false && reads <= 2;
+})());
+check("growing-length proxy nodes/allowedTypes bounded", (() => {
+  let r1 = 0; const nodes = new Proxy([node("a")], { get(t, k) { if (k === "length") { r1++; return r1 < 10000 ? r1 + 1000 : 0; } return t[k]; } });
+  let r2 = 0; const allowed = new Proxy(["Gain"], { get(t, k) { if (k === "length") { r2++; return r2 < 10000 ? r2 + 1000 : 0; } return t[k]; } });
+  const a = noThrow(() => D.planDag({ version: "1", nodes }));
+  const b = noThrow(() => D.planDag(diamond, { allowedTypes: allowed }));
+  return a.ok === false && r1 <= 2 && b.ok === false && r2 <= 2;
+})());
+check("spoofed length fail closed", (() => {
+  const mk = (arr, len) => new Proxy(arr, { get(t, k) { return k === "length" ? len : t[k]; } });
+  const a = noThrow(() => D.planDag({ version: "1", nodes: mk([node("a")], NaN) }));
+  const b = noThrow(() => D.planDag({ version: "1", nodes: [node("a"), { id: "b", type: "Gain", params: {}, inputs: mk(["a"], "x") }] }));
+  const c = noThrow(() => D.planDag({ version: "1", nodes: [node("a", [], { curve: mk([NaN], -1) })] }));
+  const d = noThrow(() => D.planDag({ version: "1", nodes: mk([node("a")], 1.5) }));
+  return [a, b, c, d].every(r => r.ok === false);
+})());
+check("non-plain param objects rejected", (() => {
+  const bad = [new Map([["x", NaN]]), new Set([NaN]), new Date(NaN), new ArrayBuffer(8), new (class { constructor() { this.g = NaN; } })()];
+  return bad.every(v => !D.planDag({ version: "1", nodes: [node("a", [], { v })] }).ok);
+})());
+check("null-proto params object accepted", (() => {
+  const p = Object.create(null); p.gain = 0.5; p.latencySamples = 3;
+  const r = D.planDag({ version: "1", nodes: [{ id: "a", type: "Gain", params: p, inputs: [] }] });
+  return r.ok === true && r.criticalLatencySamples === 3;
+})());
+
+check("non-plain top-level params rejected", (() => {
+  const bad = [new Map([["latencySamples", 999], ["gain", NaN]]), new Set([NaN]),
+    new Date(NaN), new ArrayBuffer(8), new Number(NaN), new String("x"),
+    new (class { constructor() { this.latencySamples = 999; } })()];
+  return bad.every(params => !D.planDag({ version: "1", nodes: [{ id: "a", type: "Gain", params, inputs: [] }] }).ok);
+})());
 console.log(`TOTAL ${total - failures}/${total} PASS, FAILs=${failures}`);
 process.exit(failures ? 1 : 0);
