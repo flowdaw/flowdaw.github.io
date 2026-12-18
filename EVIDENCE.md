@@ -908,3 +908,21 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   worker/docs 38,125 B 56b94266; listen/docs 5,898 B 8ff2af51.
   Zero cross-project refs in touched files.
 - Reds: push/live read-back below; Manager PC retest deciding.
+
+## Project save/load/export off sync block (2026-12-18 01:09 CET)
+- Before sync main-thread (Node, stereo 48 kHz 1 track): serialize
+  691/3124/8547 ms @10/60/180 s, deserialize 196/730/3834 ms,
+  exportMixdownWav 688/4249/15870 ms.
+- Fix: chunked serialize/deserialize with projState progress
+  (identical text/decode, EMBED_SIZE_LIMIT fallback intact, load
+  mutates UI only after decode), export worker job exportMixdown
+  (modules 22->23, identical labelled fallback, cancel=no file),
+  envelope yields between tracks, projSave/projExport/projFile in
+  apply lock + whole-handler lock (verifier FAIL interleave window
+  -> RED lock pins -> wrapped -> oracle 32/32).
+- Oracle tests/test_project_worker.mjs 32/32; neighbours
+  worker_queue 79/79, lag 41/41, listen 41/41, preview 52/52,
+  width 20/20, controls 32/32, project 79/79. Zero cross-project
+  refs in touched files.
+- Reds: JSON stringify/strict-parse single passes remain; browser
+  no-freeze UNVERIFIED, Manager PC retest deciding.

@@ -19,7 +19,7 @@ const Listen = require('../flowdaw-listen.js');
 const cfg = W.applyJobConfig('https://flowdaw.github.io/');
 ok(cfg.jobs.listenDelta === 'FlowDAWListen.deltaReport', 'listenDelta job registered');
 ok(cfg.modules.some(m => m.url.endsWith('/flowdaw-listen.js')), 'worker loads listen module');
-ok(cfg.modules.length === 22, 'module count 21->22 (listen added)');
+ok(cfg.modules.length === 23, 'module count 23 (+project, project-io-worker slice)');
 ok(W.buildWorkerSource(cfg).includes('listenDelta'), 'worker source carries listenDelta');
 ok(idx.includes('runJob("listenDelta"'), 'delta handler routes via runJob');
 ok([...idx.matchAll(/FlowDAWListen\.residual/g)].length === 0,
@@ -30,7 +30,7 @@ ok(idx.includes('listenDelta:(...a)=>FlowDAWListen.deltaReport(...a)'),
   'listenDelta fallback is identical sync call');
 ok(idx.includes('"listenPlay"') && /APPLY_LOCK_IDS=\[[^\]]*"listenPlay"/.test(idx),
   'listenPlay in apply lock');
-ok(idx.includes('listen delta also queue in the worker'), 'honest copy names listen delta queued');
+ok(idx.includes('listen delta and mixdown export also queue in the worker'), 'honest copy names listen delta queued');
 ok(idx === docsIdx, 'root index = docs index byte-identical');
 for (const f of ['flowdaw-worker.js', 'flowdaw-listen.js'])
   ok(readFileSync(new URL('../' + f, import.meta.url), 'utf8') ===

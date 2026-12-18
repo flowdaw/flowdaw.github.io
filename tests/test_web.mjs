@@ -337,7 +337,7 @@ check("honest labels present", html.includes("Stage 6 · Space") && html.include
   check("project save logs bytes + embedded clip audio", els.log.children.some(c => /Project saved: flowdaw-project\.json \(\d+ bytes, schema v2, clip audio embedded for \d+ clip/.test(c.textContent)),
     els.log.children.filter(c => /Project saved/.test(c.textContent)).map(c => c.textContent).join(" | "));
   api.daw.bars = 1;
-  els.projExport._handlers.click();
+  await els.projExport._handlers.click();
   check("mixdown export logs bytes", els.log.children.some(c => /Mixdown exported: flowdaw-mixdown\.wav \(\d+ bytes/.test(c.textContent)),
     els.projState.textContent);
   api.daw.bars = 8;

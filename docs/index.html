@@ -459,7 +459,7 @@ button.primary{background:linear-gradient(180deg,#f5a83d,#d97706);color:#1c1206}
 
 <section class="card" aria-label="Realtime preview and worker queue">
 <h2 style="margin-top:0">12 · Realtime insert preview + worker Apply queue</h2>
-<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews, width measure and listen delta also queue in the worker.</p>
+<p class="small">Preview only: EQ + compressor insert during playback, click-free bypass, latency unknown unless browser reports it — not sample-identical to offline Apply, which remains render truth. Spectral/repair/true-peak are not realtime. All Apply renders (FINISH, spectral, codec notch, reverb, grab EQ, repair, track FX, waveform edit, Density, Learn, Width, Vocal, sub/air compensation, Sidechain EQ) run in a Web Worker queue when available (phase progress, no fake %, cancellable via Cancel queued Apply; other Apply/load buttons lock while a job runs so renders cannot interleave); otherwise labelled main-thread fallback may pause. Codec/repair scans, validation harness, verify-master gate, Process Stage 6/7 and translation/osc previews, width measure, listen delta and mixdown export also queue in the worker; project save/load chunked with progress.</p>
 <div class="row">
 <label class="ctl">EQ Hz<input id="rtEqFreq" type="number" min="20" max="20000" step="10" value="1000"></label>
 <label class="ctl">EQ dB<input id="rtEqGain" type="number" min="-24" max="24" step="0.5" value="3"></label>
@@ -1415,8 +1415,9 @@ function downloadBlob(blob,name){const a=document.createElement("a");
  a.href=URL.createObjectURL(blob);a.download=name;
  document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
-$("projSave").addEventListener("click",async()=>{
+$("projSave").addEventListener("click",async()=>{const lock=window.__flowdawWithApplyLock;const body=async()=>{
  const btn=$("projSave");btn.disabled=true;
+ const editGen0=window.__flowdawEditGen||0;
  try{
   const clipAudio=daw.tracks.map(t=>t.clip?[{
     sampleRate:t.clip.buffer.sampleRate,
@@ -1424,11 +1425,12 @@ $("projSave").addEventListener("click",async()=>{
                          (_,c)=>t.clip.buffer.getChannelData(c))}]:[]);
   const embeddedClips=clipAudio.filter(a=>a.length).length;
   const embeddedSamples=clipAudio.reduce((sum,a)=>sum+(a.length?a[0].channels.reduce((x,ch)=>x+ch.length,0):0),0);
-  if(embeddedSamples>1000000)log("Saving project with embedded clip audio ("+embeddedSamples+" samples, offline encode may take a while)","warn");
+  if(embeddedSamples>1000000)log("Saving project with embedded clip audio ("+embeddedSamples+" samples, chunked encode with progress, page stays responsive)","warn");
   await new Promise(r=>setTimeout(r,30)); /* let the busy log paint */
   let text,note;
   try{
-    text=FlowDAWProject.serializeProjectWithAudio(buildProject(),clipAudio);
+    text=await FlowDAWProject.serializeProjectWithAudioChunked(buildProject(),clipAudio,
+      {onProgress:e=>{$("projState").textContent="Saving… "+e.phase+" track "+(e.trackIndex+1)+" chunk "+(e.chunkIndex+1)+"/"+e.chunkCount;}});
     note=embeddedClips?("clip audio embedded for "+embeddedClips+" clip(s), "+embeddedSamples+" samples"):"no clips to embed";
   }catch(err){
     if(!/EMBED_SIZE_LIMIT/.test(err.message))throw err;
@@ -1437,15 +1439,18 @@ $("projSave").addEventListener("click",async()=>{
     log("Project save: "+note,"warn");
   }
   downloadBlob(new Blob([text],{type:"application/json"}),"flowdaw-project.json");
-  unsavedChanges=false;$("projState").textContent="Saved "+text.length+" bytes · "+note;
+  if((window.__flowdawEditGen||0)===editGen0)unsavedChanges=false;
+  $("projState").textContent="Saved "+text.length+" bytes · "+note+
+    ((window.__flowdawEditGen||0)!==editGen0?" · edits during save NOT in file (still unsaved)":"");
   log("Project saved: flowdaw-project.json ("+text.length+" bytes, schema v2, "+note+")","ok");}
  catch(err){log("ERROR saving project: "+err.message,"bad");}
- btn.disabled=false;});
-$("projFile").addEventListener("change",async e=>{
+ btn.disabled=false;};if(lock)await lock(body);else await body();});
+$("projFile").addEventListener("change",async e=>{const lock=window.__flowdawWithApplyLock;const body=async()=>{
  const f=e.target.files[0];if(!f)return;
  try{const text=await f.text();
   /* Decode + validate fully (incl. embedded audio) BEFORE mutating UI. */
-  const res=FlowDAWProject.deserializeProjectWithAudio(text);
+  const res=await FlowDAWProject.deserializeProjectWithAudioChunked(text,
+    {onProgress:e=>{$("projState").textContent="Loading… decode track "+(e.trackIndex+1)+" chunk "+(e.chunkIndex+1)+"/"+e.chunkCount;}});
   const p=res.project;
   const restored=[];
   for(const c of res.clips){
@@ -1493,12 +1498,15 @@ $("projFile").addEventListener("change",async e=>{
       (extraTracks?". "+extraTracks+" track(s) beyond the 4 UI tracks not restored":"")+".",
       res.audioAbsent.length||extraClips||extraTracks?"warn":"ok");}
  catch(err){log("ERROR loading project: "+err.message,"bad");}
- e.target.value="";});
-$("projExport").addEventListener("click",()=>{
+ e.target.value="";};if(lock)await lock(body);else await body();});
+$("projExport").addEventListener("click",async()=>{const lock=window.__flowdawWithApplyLock;const body=async()=>{
  if(!dawHasClip()){log("Export: add a clip to a track first","warn");return;}
+ const btn=$("projExport");btn.disabled=true;
  try{const sr=48000,frames=Math.floor(dawProjSec()*sr);
-  const audio=daw.tracks.map(t=>{
-   if(!t.clip)return null;
+  const proj=buildProject();const snapBars=daw.bars,snapBpm=daw.bpm;
+  const audio=[];
+  for(const t of daw.tracks){
+   if(!t.clip){audio.push(null);continue;}
    const off=Math.floor(t.clip.start*sr),nCh=Math.min(2,t.clip.buffer.numberOfChannels);
    const chans=[];
    for(let c=0;c<nCh;c++){const out=new Float32Array(frames);
@@ -1508,13 +1516,18 @@ $("projExport").addEventListener("click",()=>{
      if(n>0&&!envOn)out.set(src.subarray(0,n),off);
      else if(n>0)for(let i=0;i<n;i++)out[off+i]=src[i]*FlowDAWPro.envelopeAt(t.clip,daw.automation,i/sr);
      chans.push(out);}
-   return chans;});
-  const wav=FlowDAWProject.exportMixdownWav(buildProject(),audio);
+   audio.push(chans);
+   await new Promise(r=>setTimeout(r,0)); /* yield between tracks: envelope loop chunked */}
+  if(!(typeof window!=="undefined"&&window.__flowdawRunJob))
+    throw new Error("worker bridge missing — export not run sync");
+  const wav=await window.__flowdawRunJob("exportMixdown",[proj,audio],null);
   downloadBlob(new Blob([wav],{type:"audio/wav"}),"flowdaw-mixdown.wav");
   $("projState").textContent="Exported "+wav.length+" bytes";
   log("Mixdown exported: flowdaw-mixdown.wav ("+wav.length+" bytes, 16-bit TPDF, "+
-      daw.bars+" bars at "+daw.bpm+" BPM)","ok");}
- catch(err){log("ERROR exporting mixdown: "+err.message,"bad");}});
+      snapBars+" bars at "+snapBpm+" BPM)","ok");}
+ catch(err){if(err&&err.code==="FLOWDAW_CANCELLED")log("Export cancelled — no file written","warn");
+  else log("ERROR exporting mixdown: "+err.message,"bad");}
+ btn.disabled=false;};if(lock)await lock(body);else await body();});
 renderMixer();renderPiano();renderSequencer();
 
 /* ===== Pro DAW tools: markers, metronome, tap, inspector, automation,
@@ -1759,7 +1772,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
     cannot interleave or swap source mid-job; Cancel stays live.
     Fallback map = the identical sync calls, labelled main-thread. */
  let applyRunner=null;const applyTokens=new Set();
- const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate","verify","transPlay","oscPlay","listenPlay"];
+ const APPLY_LOCK_IDS=["finishApply","codecScan","repairScan","codecNotch","specApply","rvApply","grabApply","layersRun","repairApply","fxApply","editApply","densityApply","learnApply","widthApply","vocalApply","subApply","airApply","scApply","autoOptimal","demo","file","process","download","validate","verify","transPlay","oscPlay","listenPlay","projSave","projExport","projFile"];
  let applyLockDepth=0,applyLockPrev=null;
  async function withApplyLock(fn){
    if(applyLockDepth===0){applyLockPrev={};
@@ -1795,6 +1808,7 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
    translation:(...a)=>FlowDAWTranslation.process(...a),
    oscPreview:(...a)=>FlowDAWOsc.renderPreview(...a),
    listenDelta:(...a)=>FlowDAWListen.deltaReport(...a),
+   exportMixdown:(...a)=>FlowDAWProject.exportMixdownWav(...a),
    repairAnalyze:(...a)=>FlowDAWRepair.analyze(...a)};
  async function runJob(name,args,fallback,opts){
    return withApplyLock(async()=>{
@@ -2416,9 +2430,10 @@ dawHistory=[dawSnapshot()];dawUpdateUndoBtns();
 
 })();
 
-let unsavedChanges=false;window.__markUnsaved=()=>{unsavedChanges=true;};
+let unsavedChanges=false;window.__flowdawEditGen=0;
+window.__markUnsaved=()=>{unsavedChanges=true;window.__flowdawEditGen++;};
 window.addEventListener("beforeunload",e=>{if(unsavedChanges){e.preventDefault();e.returnValue="Unsaved FlowDAW changes (no autosave)";}});
-document.addEventListener("input",()=>{unsavedChanges=true;},true);
+document.addEventListener("input",()=>{unsavedChanges=true;window.__flowdawEditGen++;},true);
 log("FlowDAW DAW ready: transport, timeline, 4 tracks, mixer, piano roll, sequencer, project save/load/export. Generate the demo tone or upload a WAV.");
 </script>
 </body>

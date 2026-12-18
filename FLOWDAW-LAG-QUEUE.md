@@ -150,3 +150,27 @@ VM under parallel load; absolute numbers inflated, ratios are the signal.
 - Reds: browser no-freeze UNVERIFIED, Manager PC retest deciding
   (long file, Listen delta responsive, Cancel discards, trimmed wet
   shows common-frames label).
+
+## Project save/load/export queue (2026-12-18 01:09 CET, lag-queue red closed)
+- Before: projSave/projFile/projExport ran sync on main thread.
+  Node measured stereo 48 kHz 1 track: serialize 691/3124/8547 ms
+  @10/60/180 s, deserialize 196/730/3834 ms, exportMixdownWav
+  688/4249/15870 ms. Page frozen, no progress, no cancel.
+- Fix: save uses serializeProjectWithAudioChunked (progress in
+  projState, EMBED_SIZE_LIMIT fallback unchanged), load uses
+  deserializeProjectWithAudioChunked (decode+validate fully before
+  UI mutation, unchanged), export queues worker job exportMixdown
+  =FlowDAWProject.exportMixdownWav (modules 22->23, identical
+  labelled fallback, cancel writes no file), envelope loop yields
+  between tracks. projSave/projExport/projFile in apply lock.
+- Oracle tests/test_project_worker.mjs RED (job unregistered) ->
+  29/29: chunked serialize text identical to sync (1,537,858 B
+  fixture), chunked decode bit-identical + round-trip bit-exact,
+  wire export bit-identical 576,044 B incl null track, seeded
+  dither repeat identical, hostile rejects. Neighbours worker_queue
+  79/79, lag 41/41, listen 41/41, preview 52/52, width 20/20,
+  controls 32/32, project 79/79 (module/copy pins updated).
+- Reds: JSON.stringify/strict-parse single native passes remain
+  (labelled in module docs); browser no-freeze UNVERIFIED, Manager
+  PC retest deciding (long-clip Save/Load progress, Export
+  responsive + Cancel discards).

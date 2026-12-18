@@ -764,7 +764,8 @@
       "flowdaw-learn.js", "flowdaw-studio.js", "flowdaw-layers.js",
       "flowdaw-grab-eq.js", "flowdaw-subcomp.js", "flowdaw-sidechain-eq.js",
       "flowdaw-translation.js", "flowdaw-osc.js",
-      "flowdaw-listen.js", "flowdaw-auto-optimal.js"];
+      "flowdaw-listen.js", "flowdaw-auto-optimal.js",
+      "flowdaw-project.js"];
     return {
       modules: files.map(function (f) { return { url: new URL(f, base).href }; }),
       jobs: {
@@ -799,7 +800,8 @@
         translation: "FlowDAWTranslation.process",   // (system,L,R,sr)
         oscPreview: "FlowDAWOsc.renderPreview",      // (wave,freq,sr,n)
         listenDelta: "FlowDAWListen.deltaReport",    // (wetChans,dryChans,latency)
-        autoOptimal: "FlowDAWAutoOptimal.runAutoOptimal" // (chans,sr,opts)
+        autoOptimal: "FlowDAWAutoOptimal.runAutoOptimal", // (chans,sr,opts)
+        exportMixdown: "FlowDAWProject.exportMixdownWav" // (project,audioByTrack)
       }
     };
   }
