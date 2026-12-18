@@ -991,3 +991,28 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   copy 5678 B sha256 79f61dc3 identical. Zero cross-project refs.
 - Reds: MAX-exact sparse input ~5.9 s (bounded, correct); browser/
   Manager PC retest deciding for DAW feel.
+
+## Album hostile-input hardening (2026-12-18 09:24 CET)
+- Before: throwing opts/track/name getters threw to caller; fields
+  re-read after validation (changing lufs getter: validated -20,
+  planned -100, gain +29); extreme finite LUFS/TP/target (1e308)
+  produced gain 1e308, lufsAfter 0, spread Infinity; negative/huge
+  durationSec summed to -999/Infinity; name newline spoofed report
+  lines, unbounded name length; reportText threw on hostile shapes.
+- Fix v1.1.0: every field captured exactly once in try/catch
+  (tracks fail closed null, opts to defaults), LUFS/TP domain
+  [-120,20] dB else null, target/ceiling clamped [-60,6], duration
+  [0,86400]s else null, names control-stripped + capped 120 chars,
+  reportText validates and returns "" on invalid input.
+  VERSION/MAX_TRACKS exported. UI caller values unchanged.
+- Oracle tests/test_album.mjs RED 16 FAIL -> 25/25, then verifier
+  FAIL blocker: reportText re-read rows.length per iteration
+  (growing-length proxy unbounded, 199998 lines measured) +
+  U+2028/U+2029/U+0085/bidi names + forged header accepted.
+  Fixed (length captured once, separators stripped, header
+  consistency checked) -> 28/28 PASS exit 0;
+  differential vs pre-fix 1215 normal cases 0 diffs (montage +
+  reportText byte-identical); neighbours p1-density-learn-album
+  31/31, lag 41/41, controls 32/32. flowdaw-album.js + docs copy
+  5847 B sha256 766da835 identical. Zero cross-project refs.
+- Reds: Manager PC retest deciding for DAW feel.
