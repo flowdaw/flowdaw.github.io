@@ -1223,3 +1223,29 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   spectrum >262144 points, >64 channels return null, not truncated);
   sampleRate outside 8000..192000 clamped, not honoured; Manager
   PC retest deciding for DAW feel.
+- Lookahead hostile hardening (2026-12-19): flowdaw-lookahead.js +
+  docs copy 5302 B sha256 3358f38c identical (cmp); tests/
+  test_lookahead.mjs 10514 B sha256 fd8a9a30. Oracle RED 18 PASS /
+  9 FAIL then hang (growing-length proxy, timeout 124, remaining
+  checks unreached) -> GREEN 40/40 PASS exit 0 (17 old checks kept).
+  Defects fixed fail-closed, never throws: opts/event throwing
+  getters and revoked proxies (was throw + partial unsorted state,
+  id reserved on payload-throw); id/sample/payload captured once
+  (changing getter swapped delivered id); events length captured
+  once (growing length hung), batch >1000000 rejected unscanned;
+  array/function opts and function/array events, array-like/string
+  batches rejected; string/Symbol/BigInt and fractional
+  sampleRate/lookaheadSamples/maxEvents rejected (was silent
+  default/floor/accept); sample/now capped at MAX_SAFE_INTEGER
+  (1e308 accepted before, exactness/lead now finite); id cap 256.
+  Pinned/documented: __proto__/constructor ids, id reuse after
+  delivery/reset, payload by-reference, reset keeps cumulative
+  scheduled/late + generation++, fractional tick now, fractional
+  sample rounding. VERSION 1.1.0 + MAX_BATCH/MAX_ID_LENGTH/
+  MAX_SAMPLE exported, api frozen. Differential vs pre-fix backup:
+  300 seeded normal cases (add/tick/reset/stats, sr 8000..192000)
+  0 diffs. Neighbours: test_lag_queue.mjs 41/41,
+  test_all_controls_audit.mjs 32/32, exit 0. Zero cross-project
+  refs in touched files (grep). Reds: scheduling math only, not
+  wired into transport; tick gap > lookahead still labelled late;
+  Manager PC retest deciding. Not pushed.
