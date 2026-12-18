@@ -971,3 +971,23 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   plain data in module header; throwing accessors fail closed,
   array-length spoofs bounded. Planner caller graph is hardcoded;
   any future JSON import yields plain objects by construction.
+
+## Studio hostile-input hardening (2026-12-18 08:24 CET)
+- Before: clean() accepted strings/array-likes, re-read x.length per
+  iteration (growing-length proxy unbounded), no size cap, and
+  Symbol/BigInt elements threw TypeError via isFinite coercion;
+  string/null/bool elements silently coerced; throwing opts getters
+  threw to caller.
+- Fix: input must be real Array/TypedArray (DataView rejected),
+  length captured once, integer 1..MAX_SAMPLES=33554432, non-number
+  elements -> 0 without coercion, throwing input getters fail
+  closed (null), throwing/hostile opts fall back to defaults.
+  VERSION 1.1.0. Callers pass Float64Array, unchanged.
+- Oracle tests/test_studio.mjs RED (Symbol throw) -> 37/37 PASS
+  exit 0; differential vs pre-fix 900 seeded cases 0 diffs;
+  neighbours lag 41/41, controls 32/32. Independent verifier PASS
+  all claims + 50/50 own hostile probes (revoked proxies, coercion
+  traps, detached buffer, cap boundary). flowdaw-studio.js + docs
+  copy 5678 B sha256 79f61dc3 identical. Zero cross-project refs.
+- Reds: MAX-exact sparse input ~5.9 s (bounded, correct); browser/
+  Manager PC retest deciding for DAW feel.
