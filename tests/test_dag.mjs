@@ -34,5 +34,89 @@ check("allowedTypes enforced when given", !D.planDag(diamond, { allowedTypes: ["
 check("node cap enforced", !D.planDag({ version: "1", nodes: Array.from({ length: 513 }, (_, i) => node("n" + i)) }).ok);
 check("long chain order exact", (() => { const ns = Array.from({ length: 50 }, (_, i) => node("n" + i, i ? ["n" + (i - 1)] : [])); const r = D.planDag({ version: "1", nodes: ns.slice().reverse() }); return r.ok && r.order[0] === "n0" && r.order[49] === "n49" && r.layers.length === 50; })());
 check("validateDag alias agrees", D.validateDag(diamond).ok === true);
+
+// --- hostile-input hardening (2026-12-18): fail closed, bounded, no throw ---
+const noThrow = (fn) => { try { return fn(); } catch (e) { return { ok: "THREW:" + e.message, errors: [] }; } };
+check("proto id plans + own startSamples + no pollution", (() => {
+  const r = noThrow(() => D.planDag({ version: "1", nodes: [node("__proto__", [], { latencySamples: 7 }), node("out", ["__proto__"])] }));
+  return r.ok === true && eq(r.order, ["__proto__", "out"]) &&
+    Object.prototype.hasOwnProperty.call(r.startSamples, "__proto__") && r.startSamples["out"] === 7 &&
+    ({}).polluted === undefined && Object.prototype.latencySamples === undefined;
+})());
+check("toString/constructor ids no false duplicate", (() => {
+  const r = noThrow(() => D.planDag({ version: "1", nodes: [node("toString"), node("constructor", ["toString"])] }));
+  return r.ok === true && eq(r.order, ["toString", "constructor"]);
+})());
+check("unknown input named toString rejected not crash", (() => {
+  const r = noThrow(() => D.planDag({ version: "1", nodes: [node("a", ["toString"])] }));
+  return r.ok === false && r.errors.some(e => /unknown node/.test(e));
+})());
+check("duplicate __proto__ id rejected", noThrow(() => D.planDag({ version: "1", nodes: [node("__proto__"), node("__proto__")] })).ok === false);
+check("throwing getters fail closed", (() => {
+  const g1 = { version: "1" }; Object.defineProperty(g1, "nodes", { get() { throw new Error("boom"); } });
+  const n1 = node("a"); Object.defineProperty(n1, "params", { get() { throw new Error("boom"); } });
+  const n2 = node("a"); Object.defineProperty(n2, "id", { get() { throw new Error("boom"); } });
+  return [g1, { version: "1", nodes: [n1] }, { version: "1", nodes: [n2] }]
+    .every(g => { const r = noThrow(() => D.planDag(g)); return r.ok === false && r.errors.length > 0; });
+})());
+check("throwing proxy fail closed", (() => {
+  const p = new Proxy({}, { get() { throw new Error("boom"); } });
+  const r = noThrow(() => D.planDag(p)); return r.ok === false;
+})());
+check("nested array/object NaN params rejected", (() => {
+  const a = D.planDag({ version: "1", nodes: [node("a", [], { curve: [[NaN]] })] });
+  const b = D.planDag({ version: "1", nodes: [node("a", [], { curve: [{ x: Infinity }] })] });
+  return !a.ok && !b.ok;
+})());
+check("cyclic params rejected", (() => {
+  const p = { gain: 1 }; p.self = p;
+  return !noThrow(() => D.planDag({ version: "1", nodes: [node("a", [], p)] })).ok;
+})());
+check("symbol/bigint/function params rejected", (() => {
+  return !D.planDag({ version: "1", nodes: [node("a", [], { g: Symbol("s") })] }).ok &&
+         !D.planDag({ version: "1", nodes: [node("a", [], { g: 10n })] }).ok &&
+         !D.planDag({ version: "1", nodes: [node("a", [], { g: () => 1 })] }).ok;
+})());
+check("huge nodes rejected bounded+fast", (() => {
+  const t0 = Date.now();
+  const r = D.planDag({ version: "1", nodes: Array.from({ length: 100000 }, (_, i) => node("n" + i)) });
+  return !r.ok && r.errors.length <= 8 && Date.now() - t0 < 1000;
+})());
+check("huge params rejected bounded", (() => {
+  const p = {}; for (let i = 0; i < 100000; i++) p["k" + i] = i;
+  const t0 = Date.now(); const r = D.planDag({ version: "1", nodes: [node("a", [], p)] });
+  return !r.ok && r.errors.length <= 8 && Date.now() - t0 < 1000;
+})());
+check("huge inputs/param-array rejected bounded", (() => {
+  const a = D.planDag({ version: "1", nodes: [node("s"), node("a", Array.from({ length: 100000 }, () => "s"))] });
+  const b = D.planDag({ version: "1", nodes: [node("a", [], { curve: new Array(100000).fill(0) })] });
+  return !a.ok && a.errors.length <= 8 && !b.ok && b.errors.length <= 8;
+})());
+check("extreme latency rejected, max chain finite", (() => {
+  const bad = D.planDag({ version: "1", nodes: [node("a", [], { latencySamples: 1e308 }), node("b", ["a"], { latencySamples: 1e308 })] });
+  const ns = Array.from({ length: 512 }, (_, i) => node("n" + i, i ? ["n" + (i - 1)] : [], { latencySamples: 2147483647 }));
+  const good = D.planDag({ version: "1", nodes: ns });
+  return !bad.ok && good.ok && isFinite(good.criticalLatencySamples) &&
+    good.criticalLatencySamples === 512 * 2147483647;
+})());
+check("oversize version/type rejected", (() => {
+  return !D.planDag({ version: "v".repeat(10000), nodes: [node("a")] }).ok &&
+         !D.planDag({ version: "1", nodes: [node("a", [], {}, "T".repeat(10000))] }).ok;
+})());
+check("allowedTypes bounded + non-string safe", (() => {
+  const big = Array.from({ length: 100000 }, (_, i) => "T" + i);
+  const t0 = Date.now(); const r = noThrow(() => D.planDag(diamond, { allowedTypes: big }));
+  const r2 = noThrow(() => D.planDag(diamond, { allowedTypes: [42, null, "Gain"] }));
+  return r.ok === false && Date.now() - t0 < 1000 && r2.ok === true;
+})());
+check("errors array bounded on many-bad graph", (() => {
+  const ns = Array.from({ length: 512 }, (_, i) => node("n" + i, ["ghost" + i], { gain: NaN }));
+  const r = D.planDag({ version: "1", nodes: ns });
+  return !r.ok && r.errors.length <= 101;
+})());
+check("normal diamond startSamples values exact", (() => {
+  const r = D.planDag({ version: "1", nodes: [node("s", [], { latencySamples: 3 }), node("m", ["s"], { latencySamples: 4 })] });
+  return r.ok && r.startSamples.s === 0 && r.startSamples.m === 3 && r.criticalLatencySamples === 7;
+})());
 console.log(`TOTAL ${total - failures}/${total} PASS, FAILs=${failures}`);
 process.exit(failures ? 1 : 0);

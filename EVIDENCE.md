@@ -926,3 +926,28 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   refs in touched files.
 - Reds: JSON stringify/strict-parse single passes remain; browser
   no-freeze UNVERIFIED, Manager PC retest deciding.
+
+## DAG planner hostile-input hardening (2026-12-18 07:52 CET)
+- Before: flowdaw-dag.js plain-object maps — id "__proto__" lost/
+  polluted lookups, "toString"/"constructor" false-duplicate, unknown
+  input "toString" passed the known-node check then crashed on
+  children push; throwing getters/proxies threw to the caller;
+  nested [[NaN]] / [{x:Infinity}] params passed; symbol/bigint/
+  function params passed; 100k param keys / inputs / param-array
+  looped unbounded with unbounded errors; latencySamples 1e308
+  chain overflowed critical path to Infinity; oversize version/type
+  accepted.
+- Fix: null-prototype maps (proto-named ids plan, own startSamples),
+  capture-once node/input reads, fail-closed try/catch, params
+  bounded (128 keys/object, 1024 array, 1024 total entries, depth 4)
+  and JSON-like finite at any nesting, latencySamples cap 2^31-1
+  (512-node max chain critical = 1099511627264 exact, finite),
+  version <=32 / type <=64 / allowedTypes <=256, errors capped 100
+  + truncation note, caps return early. VERSION 1.1.0.
+- Oracle tests/test_dag.mjs RED 12 fails -> 38/38 PASS exit 0;
+  differential vs pre-fix module 2000 seeded valid graphs 0 diffs
+  (normal path bit-identical); neighbours lag 41/41, controls 32/32.
+  flowdaw-dag.js + docs copy 9570 B sha256 c22bb93d identical.
+  Zero cross-project refs in touched files.
+- Reds: planner only, renders no audio (labelled in UI); browser/
+  Manager PC retest deciding for DAW feel.
