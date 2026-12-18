@@ -1016,3 +1016,107 @@ only, zero cross-project references (grep -ci = 0 in all pushed files).
   31/31, lag 41/41, controls 32/32. flowdaw-album.js + docs copy
   5847 B sha256 766da835 identical. Zero cross-project refs.
 - Reds: Manager PC retest deciding for DAW feel.
+
+## Density hostile-input hardening (2026-12-18 10:24 CET)
+- Before: string/number channels threw TypeError ((channels||[]).map);
+  voicing "constructor"/"__proto__"/"toString" inherited a curve object
+  (VOICINGS[name] truthy) -> applied:true with NaN samples/stats;
+  Symbol/BigInt elements threw via isFinite coercion; string/array-like
+  channels silently accepted; throwing opts getters threw to caller;
+  channel/sample counts unbounded, lengths re-read per iteration.
+- Fix v1.1.0: channels must be real Array/TypedArray (DataView/string/
+  array-like rejected), count <=MAX_CHANNELS=8, per-channel length
+  captured once 1..MAX_SAMPLES=33554432, total <=67108864, non-number
+  elements -> 0 without coercion, throwing element getters fail closed
+  (applied:false, channels:[]); opts amount/voicing captured once,
+  throwing getters -> defaults; voicing own-property check, unknown
+  voicing returns exact dry applied:false; api/VOICINGS frozen,
+  VERSION/MAX_* exported. UI/worker caller values unchanged.
+- Oracle tests/test_density.mjs RED (string channels throw) -> 47/47,
+  then verifier FAIL blocker: revoked-proxy channels argument threw
+  (Array.isArray outside try) -> guard moved inside try -> 55/55
+  PASS exit 0; differential vs pre-fix 300 seeded normal cases 0 diffs
+  (samples+stats bit-identical); neighbours p1-density-learn-album
+  31/31, lag 41/41, controls 32/32. flowdaw-density.js + docs copy
+  6306 B sha256 c804dd9d identical. Zero cross-project refs.
+- Honest note: tube voicing RMS gain on 440 Hz/0.5 fixture at amount
+  70 measured -0.251 dB (console +0.752, tape +0.312) — stats report
+  the measured value, no gain claim for tube on that fixture.
+- Reds: Manager PC retest deciding for DAW feel.
+
+## Width hostile-input hardening (2026-12-18 15:12 CET)
+- Before: string/array-like input accepted as silent/zero audio,
+  throwing element/opts getters threw to caller, growing-length
+  proxy re-read unbounded (200k reads measured), sr any positive
+  (1e308 accepted), measure accepted string/array-like channels,
+  wetOnly any truthy, api unfrozen, no VERSION/cap.
+- Fix v1.1.0: real Array/numeric TypedArray only (DataView/BigInt
+  views rejected by element typeof, not spoofable toStringTag),
+  length captured once 1..MAX_SAMPLES=33554432, elements captured
+  once (non-number/non-finite -> 0, throwing getter -> width Error),
+  opts captured once (throwing -> defaults), wetOnly strictly true,
+  sr domain 8000..192000, measure captures both channels once,
+  finite-huge clamped +-1e30 (Float32 overflow Inf/NaN fix),
+  api frozen, VERSION/MAX_SAMPLES exported. Callers unchanged.
+- Oracle tests/test_width.mjs RED 6 FAIL + uncaught throw -> 68/68,
+  verifier FAIL 2 blockers (finite-huge Inf/NaN, spoofed-tag BigInt
+  accepted) -> fixed -> 70/70 PASS exit 0; re-verifier PASS probe
+  63/63. Differential vs pre-fix 900 seeded normal cases 0 diffs.
+  Neighbours width_worker 20/20, test_web exit 0.
+  flowdaw-width.js + docs copy 9284 B sha256 8d73f828 identical.
+  Zero cross-project refs in touched files.
+- Reds: density slice (10:24) still unpushed ahead of this one;
+  Manager PC retest deciding for DAW feel.
+- Push 2026-12-18: two push-files attempts (width+docs+oracle)
+  interrupted by service restart during approval; head verified
+  unchanged 8d864ab after each, no pending approval. NOT pushed,
+  retry next run. Workflow push not attempted this run (same
+  approval path interrupted); still owed once per run.
+
+## Learn hostile-input hardening (2026-12-18 21:33 CET)
+- Before: Symbol/BigInt elements and BigInt-view channels threw
+  TypeError via isFinite coercion; digit-string/array-like channels
+  and string/bool elements silently coerced; revoked proxies and
+  throwing getters (elements, weight, bandDb, opts, band) threw to
+  caller; mismatched channel lengths gave NaN bandDb/vocalRatioDb;
+  huge finite blend weights (1e308+1e308) gave NaN means, NaN/string/
+  extreme bandDb accepted (Inf blend), fields re-read after
+  validation (changing weight/bandDb/gainDb); buildChain short/
+  string bandDb gave NaN/coerced gains, extreme crest at amount 0
+  gave NaN dynamics (Inf*0), hostile correlation/meters passed
+  through; applyEq string/array-like channels/bands threw, band
+  count unbounded; channel count unbounded; api unfrozen and
+  BAND_CENTERS mutable (caller mutation leaked into later profiles),
+  no VERSION/caps.
+- Fix v2.1.0: channels must be real Array/numeric TypedArray
+  (DataView/string/array-like/BigInt views rejected by element
+  type, not spoofable toStringTag), count <=MAX_CHANNELS=8,
+  per-channel length captured once <=MAX_SAMPLES=33554432, total
+  <=67108864, profile channels equal length >=512, non-number
+  elements -> 0 without coercion, throwing getters/revoked proxies
+  fail closed (profile/blend/chain null, applyEq []); every
+  ref/profile/opts/band field captured exactly once, own properties
+  only (prototype pollution cannot supply fields), bandDb strict
+  8 finite dB in [-200,200], scalars sanitized to domain-or-null,
+  blend weights rescaled only outside [1e-150,1e150] max-weight
+  range (exact arithmetic inside it), eq bands <=MAX_EQ_BANDS=64;
+  api + BAND_CENTERS frozen, VERSION/MAX_* exported. UI caller
+  values (Float64Array channels, plain profiles/opts/bands)
+  unchanged; null/undefined eqBands still renders dry.
+- Oracle tests/test_learn.mjs RED 70 FAIL / 63 PASS -> 135/135
+  PASS exit 0; differential vs pre-fix backup 1204 seeded normal
+  cases (300 profile + 300 blend + 300 chain + 300 applyEq + 4
+  edge) 0 diffs (deep-strict-equal); neighbours
+  p1-density-learn-album 31/31, lag 41/41, controls 32/32.
+  Independent verifier (fix-no-code) PASS all claims, 661/661 own
+  hostile probes, own differential 1201/1201 identical; its one
+  non-blocker (negative-length bands proxy rendered dry) fixed
+  fail-closed + oracle case added, re-verified 135/135 + diff
+  1204/0. flowdaw-learn.js + docs copy 14742 B sha256 b584b5f3
+  identical.
+  Zero cross-project refs in touched files. Not pushed (parent
+  handles push backlog).
+- Reds: empty BigInt view carries no samples and is rejected by
+  length rules where it matters (profile <512 null; applyEq renders
+  an empty channel) — element-type check cannot see it, labelled;
+  Manager PC retest deciding for DAW feel.

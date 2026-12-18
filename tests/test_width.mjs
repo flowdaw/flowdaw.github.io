@@ -77,5 +77,28 @@ ok('api present', !!W && typeof W.microDetune==='function' && typeof W.shimmer==
     ok('measure mixed finite '+a+'/'+b, [m.correlation,m.monoRms,m.sideRms,m.stereoRms].every(Number.isFinite), JSON.stringify(m)); }
   const anti=W.measure(new Float64Array([1e200,-1e200]),new Float64Array([-1,1]));
   ok('measure mixed antiphase corr=-1', Math.abs(anti.correlation+1)<1e-12, String(anti.correlation)); }
+// hostile-input hardening 2026-12-18: real Array/TypedArray only,
+// length captured once + capped, opts captured once (throwing -> defaults),
+// wetOnly strictly true, sr domain, frozen api, measure copies once.
+{ const throwsWidth = f => { try { f(); return false; } catch (e) { return e instanceof Error && /^width/.test(e.message); } };
+  ok('string input rejected', throwsWidth(() => W.microDetune('abcd', SR, {amount:0})));
+  ok('array-like input rejected', throwsWidth(() => W.microDetune({length:4,0:.5,1:.5,2:.5,3:.5}, SR, {amount:0})));
+  ok('DataView rejected', throwsWidth(() => W.shimmer(new DataView(new ArrayBuffer(16)), SR, {})));
+  ok('BigInt64Array rejected', throwsWidth(() => W.microDetune(new BigInt64Array(4), SR, {})));
+  ok('revoked proxy rejected', throwsWidth(() => { const p = Proxy.revocable([], {}); p.revoke(); return W.microDetune(p.proxy, SR, {}); }));
+  ok('sr out of domain rejected', throwsWidth(() => W.microDetune(new Float32Array(4), 1e308, {})) && throwsWidth(() => W.microDetune(new Float32Array(4), 100, {})));
+  ok('throwing element getter -> width Error', throwsWidth(() => W.microDetune(Object.defineProperty([.5], '0', {get(){ throw new Error('x'); }}), SR, {amount:0})));
+  ok('throwing opts getter -> defaults, no throw', W.microDetune(new Float32Array(4096).fill(.5), SR, {get amount(){ throw new Error('x'); }}).latencySamples === 2048);
+  ok('changing amount getter read once', (() => { let c = 0; const o = {get amount(){ return c++ === 0 ? 0 : 1; }}; const r = W.microDetune(new Float32Array(4096).fill(.5), SR, o); return c === 1 && r.latencySamples === 0; })());
+  ok('wetOnly non-true ignored', W.shimmer(new Float32Array(8192).fill(.1), SR, {amount:0, wetOnly:'no'}).latencySamples === 0);
+  ok('measure string channels rejected', throwsWidth(() => W.measure('ab', 'cd')));
+  ok('measure array-like rejected', throwsWidth(() => W.measure({length:2,0:1,1:-1}, {length:2,0:1,1:1})));
+  ok('measure throwing getter -> width Error', throwsWidth(() => W.measure(Object.defineProperty([1], '0', {get(){ throw new Error('x'); }}), [1])));
+  ok('measure changing getter read once per element', (() => { let c = 0; const a = [0,0]; Object.defineProperty(a, '0', {get(){ return c++ === 0 ? 1 : -1; }}); const m = W.measure(a, [1,0]); return m.correlation === 1; })());
+  ok('api frozen + VERSION/MAX exported', Object.isFrozen(W) && W.VERSION === '1.1.0' && W.MAX_SAMPLES === 33554432);
+  ok('plain array + non-number elements sanitize to 0', (() => { const r = W.microDetune([true,'.5',null,.5,Symbol()], SR, {amount:0}); return r.left[0]===0 && r.left[1]===0 && r.left[3]===.5 && r.left[4]===0; })());
+  ok('finite-huge input finite out (clamp 1e30)', (() => { const r = W.microDetune([1e308,-1e308,3.5e38], SR, {amount:0}); const s = W.shimmer(new Float64Array(8192).fill(1e308), SR, {amount:1}); const d = W.microDetune(new Float64Array(8192).fill(1e308), SR, {amount:1}); return r.left[0] === Math.fround(1e30) && r.left.every(Number.isFinite) && s.left.every(Number.isFinite) && d.left.every(Number.isFinite); })());
+  ok('spoofed toStringTag BigInt view rejected, tagged Float32 accepted', (() => { const b = new BigInt64Array(4); Object.defineProperty(b, Symbol.toStringTag, {value:'Float64Array'}); const f = new Float32Array(4); Object.defineProperty(f, Symbol.toStringTag, {value:'BigInt64Array'}); return throwsWidth(() => W.microDetune(b, SR, {})) && W.microDetune(f, SR, {amount:0}).left.length === 4; })());
+}
 console.log(`TOTAL ${pass} PASS, ${fail} FAIL`);
 process.exit(fail?1:0);

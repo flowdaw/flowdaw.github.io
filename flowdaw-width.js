@@ -10,16 +10,57 @@
  * transients; detune is true local-rate shift inside each grain, not
  * a phase vocoder; shimmer feedback is a single bounded delay tap,
  * not a reverb. No perceived-width claim beyond measured correlation /
- * mono-sum / side energy from measure(). */
+ * mono-sum / side energy from measure().
+ * Hostile hardening 2026-12-18: input/measure channels must be real
+ * Arrays or numeric TypedArrays (string/array-like/DataView/BigInt
+ * views rejected), length captured once and capped at MAX_SAMPLES,
+ * elements captured once (non-number/non-finite -> 0, throwing getter
+ * -> width Error), opts captured once (throwing getter -> defaults),
+ * wetOnly strictly === true, sample rate domain 8000..192000.
+ * Normal-path arithmetic unchanged (bit-identical). Api frozen. */
 (function (root) {
   'use strict';
-  var GRAIN = 2048;
-  function sanitize(input, sr) {
-    if (!input || typeof input.length !== 'number' || input.length === 0) throw new Error('width: empty input');
-    if (!Number.isFinite(sr) || sr <= 0) throw new Error('width: bad sample rate');
-    var x = new Float32Array(input.length);
-    for (var i = 0; i < input.length; i++) { var v = input[i]; x[i] = Number.isFinite(v) ? v : 0; }
+  var GRAIN = 2048, VERSION = '1.1.0', MAX_SAMPLES = 33554432;
+  function isSamples(a) {
+    try { if (Array.isArray(a)) return true; } catch (e) { return false; }
+    // BigInt views rejected by element type, not Symbol.toStringTag
+    // (spoofable both ways, verifier-measured 2026-12-18).
+    try { return ArrayBuffer.isView(a) && !(a instanceof DataView) &&
+      a.BYTES_PER_ELEMENT !== undefined &&
+      !(a.length > 0 && typeof a[0] === 'bigint');
+    } catch (e) { return false; }
+  }
+  function capture(a, what) { // length once, elements once, -> Float64Array
+    if (!isSamples(a)) throw new Error('width: bad ' + what);
+    var n;
+    try { n = a.length; } catch (e) { throw new Error('width: bad ' + what); }
+    if (!Number.isInteger(n) || n < 1 || n > MAX_SAMPLES)
+      throw new Error('width: bad ' + what + ' length');
+    var x = new Float64Array(n);
+    try { for (var i = 0; i < n; i++) { var v = a[i];
+      x[i] = (typeof v === 'number' && Number.isFinite(v)) ? v : 0; } }
+    catch (e) { throw new Error('width: hostile ' + what); }
     return x;
+  }
+  function sanitize(input, sr) {
+    if (typeof sr !== 'number' || !Number.isFinite(sr) || sr < 8000 || sr > 192000)
+      throw new Error('width: bad sample rate');
+    // Clamp finite-huge to +-1e30: Float32 conversion of >3.4e38 gave
+    // Infinity and shimmer feedback NaN (verifier-measured). 1e30 keeps
+    // every downstream sum/feedback finite; normal audio untouched.
+    var c = capture(input, 'input'), x = new Float32Array(c.length);
+    for (var i = 0; i < c.length; i++)
+      x[i] = c[i] > 1e30 ? 1e30 : c[i] < -1e30 ? -1e30 : c[i];
+    return x;
+  }
+  function readOpts(opts) { // captured once; throwing getters -> defaults
+    var o = { amount: undefined, cents: undefined, wetOnly: false };
+    if (opts && typeof opts === 'object') {
+      try { o.amount = opts.amount; } catch (e) {}
+      try { o.cents = opts.cents; } catch (e) {}
+      try { o.wetOnly = opts.wetOnly === true; } catch (e) {}
+    }
+    return o;
   }
   function clamp01(v, dflt) { v = Number.isFinite(v) ? v : dflt; return v < 0 ? 0 : v > 1 ? 1 : v; }
   function readAt(x, pos) {
@@ -47,7 +88,7 @@
     return out;
   }
   function microDetune(input, sr, opts) {
-    opts = opts || {};
+    opts = readOpts(opts);
     var x = sanitize(input, sr);
     var amount = clamp01(opts.amount, 1);
     var cents = Number.isFinite(opts.cents) ? Math.min(50, Math.max(0, opts.cents)) : 9;
@@ -72,7 +113,7 @@
     return { left: L, right: R, latencySamples: GRAIN, monoGuard: guard, correlation: measure(L,R).correlation };
   }
   function shimmer(input, sr, opts) {
-    opts = opts || {};
+    opts = readOpts(opts);
     var x = sanitize(input, sr);
     var amount = clamp01(opts.amount, 0.5);
     if (amount === 0 && !opts.wetOnly) return { left: x.slice(), right: x.slice(), latencySamples: 0 };
@@ -91,8 +132,9 @@
     }
     return { left: L, right: R, latencySamples: 8192 };
   }
-  function measure(left, right) {
-    if (!left || !right || left.length !== right.length || left.length === 0) throw new Error('width.measure: bad channels');
+  function measure(leftIn, rightIn) {
+    var left = capture(leftIn, 'measure channels'), right = capture(rightIn, 'measure channels');
+    if (left.length !== right.length) throw new Error('width.measure: bad channels');
     var n = left.length, sl = 0, sr2 = 0, slr = 0, mono = 0, side = 0;
     // Prescale extreme finite magnitudes: raw squares overflow to
     // NaN/Inf near 1e200 (and underflow to corr=0 near 1e-200), a fake
@@ -135,5 +177,5 @@
       stereoRms: Math.sqrt((sl + sr2) / (2 * n)) * scale
     };
   }
-  root.FlowDAWWidth = { microDetune: microDetune, shimmer: shimmer, measure: measure, GRAIN: GRAIN };
+  root.FlowDAWWidth = Object.freeze({ microDetune: microDetune, shimmer: shimmer, measure: measure, GRAIN: GRAIN, VERSION: VERSION, MAX_SAMPLES: MAX_SAMPLES });
 })(typeof self !== 'undefined' ? self : this);
